@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { buttonClass } from './buttonStyles'
 import { DateField } from './DateField'
+import { ScheduleField } from './ScheduleField'
 
 export interface TextField {
   name: string
@@ -11,8 +12,9 @@ export interface TextField {
    * "url" shows the URL keyboard on phones (validation is up to `validate`).
    * "date" shows a date picker with quick chips; the value is "YYYY-MM-DD" or "".
    * "number" shows a small number box (e.g. points); the value is still a string.
+   * "weekdays" shows the schedule picker; the value is day numbers, e.g. "12345".
    */
-  type?: 'text' | 'url' | 'date' | 'number'
+  type?: 'text' | 'url' | 'date' | 'number' | 'weekdays'
   /** Text after a number box, e.g. "pts". */
   suffix?: string
   /** Return an error message to block saving, or null if the value is fine. */
@@ -73,6 +75,8 @@ export function TextForm({ fields, submitLabel, onSubmit, onCancel, clearOnSubmi
               onChange={(value) => setValues((v) => ({ ...v, [f.name]: value }))}
               label={f.placeholder}
             />
+          ) : f.type === 'weekdays' ? (
+            <ScheduleField value={values[f.name]} onChange={(value) => setValues((v) => ({ ...v, [f.name]: value }))} />
           ) : f.type === 'number' ? (
             // A small number box with a unit after it, e.g. [ 10 ] pts
             <label className="flex items-center gap-2 px-1 text-sm text-muted">

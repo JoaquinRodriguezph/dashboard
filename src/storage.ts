@@ -17,6 +17,7 @@
 import { addDays, fromDateKey, toDateKey } from './lib/dates'
 import { idbDelete, idbGet, idbGetAll, idbPut, idbReplaceAll } from './lib/idb'
 import { suggestTarget } from './lib/score'
+import { targetFor } from './lib/schedule'
 import { DEFAULT_TIERS } from './lib/tiers'
 import type {
   BackgroundSettings,
@@ -107,7 +108,7 @@ const nowIso = () => new Date().toISOString()
 // once at startup (App waits for it before showing any section).
 
 const SCHEMA_KEY = 'dash.schemaVersion'
-const CURRENT_SCHEMA = 7
+const CURRENT_SCHEMA = 8
 
 const MIGRATIONS: Record<number, () => void> = {
   // v1 → v2: settings gained `doubleExposure`. Fill in its defaults.
@@ -155,6 +156,12 @@ const MIGRATIONS: Record<number, () => void> = {
   },
   // v6 → v7: difficulty tiers (Easy / Medium / Hard thresholds in settings).
   7: () => {
+    const stored = read<Partial<Settings> | null>(KEYS.settings, null)
+    if (stored) write(KEYS.settings, mergeSettings(stored))
+  },
+  // v7 → v8: weekday schedules (a daily without one = every day, so dailies
+  // need no change) and the target mode. Your target stays fixed, as before.
+  8: () => {
     const stored = read<Partial<Settings> | null>(KEYS.settings, null)
     if (stored) write(KEYS.settings, mergeSettings(stored))
   },
@@ -213,6 +220,8 @@ export const DEFAULT_SETTINGS: Settings = {
   hideCompletedGoals: false,
   hideCompletedTodos: false,
   dailyTarget: 50,
+  targetMode: 'fixed',
+  targetPercent: 70,
   tiers: DEFAULT_TIERS,
   doubleExposure: DEFAULT_DOUBLE_EXPOSURE,
   background: DEFAULT_BACKGROUND,
@@ -234,10 +243,11 @@ export async function getSettings(): Promise<Settings> {
 }
 
 export async function saveSettings(settings: Settings): Promise<void> {
-  const targetChanged = read<Partial<Settings>>(KEYS.settings, {}).dailyTarget !== settings.dailyTarget
+  const before = mergeSettings(read<Partial<Settings>>(KEYS.settings, {}))
+  const targetChanged =
+    before.dailyTarget !== settings.dailyTarget || before.targetMode !== settings.targetMode || before.targetPercent !== settings.targetPercent
   write(KEYS.settings, settings)
-  // Today's record is still "live", so it follows a new target. Past days keep theirs.
-  if (targetChanged && readHistory()[toDateKey(new Date())]) updateDay(toDateKey(new Date()), (r) => r)
+  if (targetChanged) refreshToday()
   // A plain local copy of the theme, read by the tiny script in index.html
   // before React loads (to avoid a white flash). Keep this even with Supabase.
   try {
@@ -258,8 +268,21 @@ function readHistory(): Record<DateKey, DayRecord> {
   return read<Record<DateKey, DayRecord>>(KEYS.history, {})
 }
 
-function currentTarget(): number {
-  return mergeSettings(read<Partial<Settings>>(KEYS.settings, {})).dailyTarget
+/** The target for a date from the current settings and dailies (see lib/schedule.ts). */
+function currentTargetFor(date: DateKey): number {
+  const settings = mergeSettings(read<Partial<Settings>>(KEYS.settings, {}))
+  const dailies = read<Daily[]>(KEYS.dailies, []).map((d) => ({ ...d, points: d.points ?? DEFAULT_POINTS }))
+  return targetFor(settings, dailies, date)
+}
+
+/**
+ * Today's record is still "live": when the target settings or the dailies change
+ * (percent mode depends on today's scheduled points), it's saved again with
+ * today's target. Past days are never touched.
+ */
+function refreshToday(): void {
+  const today = toDateKey(new Date())
+  if (readHistory()[today]) updateDay(today, (r) => r)
 }
 
 /** A snapshot of a daily as it is right now. */
@@ -280,7 +303,7 @@ function todoItem(t: Todo, at = nowIso()): DayItem {
  */
 function updateDay(date: DateKey, change: (record: DayRecord) => DayRecord): void {
   const all = readHistory()
-  const target = currentTarget()
+  const target = currentTargetFor(date)
   const before = all[date] ?? { date, items: [], score: 0, target, reached: false }
   const changed = change({ ...before, target })
   const score = changed.items.reduce((sum, item) => sum + item.points, 0)
@@ -313,8 +336,8 @@ export const history = {
   /**
    * One entry per day from `from` to `to` (inclusive, "YYYY-MM-DD"), limited to
    * days from the history start up to today. Days without a record come back as
-   * missed: score 0, and the target that applied then (the latest saved
-   * target before that day, or today's if there's none).
+   * missed: score 0, with the target the current settings give that weekday
+   * (nothing was saved for them, and a missed day isn't reached whatever the target).
    */
   async getRange(from: DateKey, to: DateKey): Promise<HistoryDay[]> {
     const all = readHistory()
@@ -324,16 +347,15 @@ export const history = {
     const last = to < today ? to : today
     if (first > last) return []
 
-    // The target to show for a missed day = the latest target saved before it.
-    const saved = Object.keys(all).sort()
-    let target = all[saved.filter((d) => d < first).pop() ?? '']?.target ?? currentTarget()
-
     const days: HistoryDay[] = []
     for (let d = fromDateKey(first); toDateKey(d) <= last; d = addDays(d, 1)) {
       const key = toDateKey(d)
       const record = all[key]
-      if (record) target = record.target
-      days.push(record ? { ...record, missed: false } : { date: key, items: [], score: 0, target, reached: false, missed: true })
+      days.push(
+        record
+          ? { ...record, missed: false }
+          : { date: key, items: [], score: 0, target: currentTargetFor(key), reached: false, missed: true },
+      )
     }
     return days
   },
@@ -387,18 +409,21 @@ export async function getDailies(): Promise<Daily[]> {
 export async function addDaily(input: Omit<Daily, 'id'>): Promise<Daily[]> {
   const list = [...(await getDailies()), { ...input, id: newId() }]
   write(KEYS.dailies, list)
+  refreshToday() // a percentage target depends on today's dailies
   return list
 }
 
 export async function updateDaily(id: string, patch: Partial<Omit<Daily, 'id'>>): Promise<Daily[]> {
   const list = (await getDailies()).map((d) => (d.id === id ? { ...d, ...patch } : d))
   write(KEYS.dailies, list)
+  refreshToday()
   return list
 }
 
 export async function deleteDaily(id: string): Promise<Daily[]> {
   const list = (await getDailies()).filter((d) => d.id !== id)
   write(KEYS.dailies, list)
+  refreshToday()
   return list
 }
 

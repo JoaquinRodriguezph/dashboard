@@ -3,11 +3,14 @@ import { Plus } from 'lucide-react'
 import { buttonClass } from '../../components/buttonStyles'
 import { Card } from '../../components/Card'
 import { Celebration } from '../../components/Celebration'
+import { AnimatedList } from '../../components/AnimatedList'
 import { pointsField } from '../../components/PointsBadge'
+import { daysToValue, valueToDays } from '../../components/ScheduleField'
 import { ProgressRing } from '../../components/ProgressRing'
 import { TextForm, type TextField } from '../../components/TextForm'
 import { parsePoints } from '../../lib/score'
 import { useSettings } from '../../lib/settings'
+import { EVERY_DAY, isScheduledOn, normalizeSchedule, scheduleLabel, scheduleOf, targetFor } from '../../lib/schedule'
 import { groupByTier, reorderSamePoints, tierOf } from '../../lib/tiers'
 import { useToday } from '../../lib/useToday'
 import { normalizeUrl } from '../../lib/url'
@@ -38,8 +41,23 @@ function dailyFields(daily?: Daily): TextField[] {
       validate: (v) => (v && !normalizeUrl(v) ? "That doesn't look like a web address" : null),
     },
     pointsField(daily?.points),
+    {
+      name: 'schedule',
+      placeholder: 'Schedule',
+      type: 'weekdays',
+      initial: daysToValue(daily ? scheduleOf(daily) : EVERY_DAY),
+      validate: (v) => (v ? null : 'Pick at least one day'),
+    },
   ]
 }
+
+/** Form values → what storage saves (points as a number, schedule as days or none). */
+const toDailyInput = ({ title, url, points, schedule }: Record<string, string>) => ({
+  title,
+  url: normalizeUrl(url),
+  points: parsePoints(points) ?? DEFAULT_POINTS,
+  scheduleDays: normalizeSchedule(valueToDays(schedule)),
+})
 
 /** Under the title: how many dailies are done, and how far from the target. */
 function progressLabel(done: number, total: number, score: number, target: number): string {
@@ -63,7 +81,6 @@ export function Dailies() {
   const [adding, setAdding] = useState(false)
   const [celebrate, setCelebrate] = useState(0) // bump to fire the "target reached" burst
   const { settings } = useSettings()
-  const target = settings.dailyTarget
 
   // Today's score lives in today's history record. It changes when a daily is
   // ticked here, but also when a To-Do task is completed elsewhere, so reload
@@ -97,19 +114,25 @@ export function Dailies() {
     })
   }, [today])
 
-  const doneCount = dailies.filter((d) => doneIds.includes(d.id)).length
+  // Only today's dailies count (see lib/schedule.ts); the rest are hidden, or
+  // shown under "Not today" in Edit mode so they can still be changed.
+  const scheduled = dailies.filter((d) => isScheduledOn(d, today))
+  const notToday = dailies.filter((d) => !isScheduledOn(d, today))
+  const doneCount = scheduled.filter((d) => doneIds.includes(d.id)).length
+  // The same calculation storage uses for today's record, so the ring always agrees.
+  const target = targetFor(settings, dailies, today)
 
   const toggle = async (daily: Daily, checked: boolean) => {
     setDoneIds(await setDailyChecked(today, daily.id, checked))
   }
 
-  const handleAdd = async ({ title, url, points }: Record<string, string>) => {
-    setDailies(await addDaily({ title, url: normalizeUrl(url), points: parsePoints(points) ?? DEFAULT_POINTS }))
+  const handleAdd = async (values: Record<string, string>) => {
+    setDailies(await addDaily(toDailyInput(values)))
     // Keep the form open so several tasks can be added in a row.
   }
 
-  const handleEdit = async (id: string, { title, url, points }: Record<string, string>) => {
-    setDailies(await updateDaily(id, { title, url: normalizeUrl(url), points: parsePoints(points) ?? DEFAULT_POINTS }))
+  const handleEdit = async (id: string, values: Record<string, string>) => {
+    setDailies(await updateDaily(id, toDailyInput(values)))
     setEditingId(null)
   }
 
@@ -126,6 +149,37 @@ export function Dailies() {
     void setDailyOrder(next.map((d) => d.id)) // …and save in the background
   }
 
+  /** One row: the edit form if it's being edited, otherwise the daily itself. */
+  const renderRow = (daily: Daily, peers: Daily[], isToday: boolean) => {
+    if (editingId === daily.id) {
+      return (
+        <div className="px-1 py-1">
+          <TextForm fields={dailyFields(daily)} submitLabel="Save" onSubmit={(v) => handleEdit(daily.id, v)} onCancel={() => setEditingId(null)} />
+        </div>
+      )
+    }
+    const i = peers.findIndex((p) => p.id === daily.id)
+    const days = scheduleOf(daily)
+    return (
+      <DailyRow
+        daily={daily}
+        tier={tierOf(daily.points, settings.tiers)}
+        done={doneIds.includes(daily.id)}
+        onToggle={(checked) => toggle(daily, checked)}
+        managing={managing}
+        upId={peers[i - 1]?.id ?? null}
+        downId={peers[i + 1]?.id ?? null}
+        onMoveTo={(targetId) => reorder(daily.id, targetId)}
+        onEdit={() => setEditingId(daily.id)}
+        onDelete={() => handleDelete(daily)}
+        canDrag={peers.length > 1}
+        inactive={!isToday}
+        // In Edit mode, dailies that aren't every day show their schedule.
+        scheduleText={managing && days.length < 7 ? scheduleLabel(days) : undefined}
+      />
+    )
+  }
+
   if (!loaded) return null
 
   return (
@@ -138,7 +192,7 @@ export function Dailies() {
           <Celebration trigger={celebrate} />
         </div>
       }
-      meta={progressLabel(doneCount, dailies.length, score, target)}
+      meta={progressLabel(doneCount, scheduled.length, score, target)}
       actions={
         dailies.length > 0 && (
           <button
@@ -158,45 +212,31 @@ export function Dailies() {
         <p className="py-2 text-sm text-muted">No daily tasks yet. Add the things you want to do every day.</p>
       )}
 
-      {groupByTier(dailies, settings.tiers).map((group) => (
+      {groupByTier(scheduled, settings.tiers).map((group) => (
         <TierGroup
           key={group.tier}
           tier={group.tier}
           thresholds={settings.tiers}
           dailies={group.dailies}
           onReorder={reorder}
-          renderRow={(daily, peers) => {
-            if (editingId === daily.id) {
-              return (
-                <div className="px-1 py-1">
-                  <TextForm
-                    fields={dailyFields(daily)}
-                    submitLabel="Save"
-                    onSubmit={(v) => handleEdit(daily.id, v)}
-                    onCancel={() => setEditingId(null)}
-                  />
-                </div>
-              )
-            }
-            const i = peers.findIndex((p) => p.id === daily.id)
-            return (
-              <DailyRow
-                daily={daily}
-                tier={tierOf(daily.points, settings.tiers)}
-                done={doneIds.includes(daily.id)}
-                onToggle={(checked) => toggle(daily, checked)}
-                managing={managing}
-                upId={peers[i - 1]?.id ?? null}
-                downId={peers[i + 1]?.id ?? null}
-                onMoveTo={(targetId) => reorder(daily.id, targetId)}
-                onEdit={() => setEditingId(daily.id)}
-                onDelete={() => handleDelete(daily)}
-                canDrag={peers.length > 1}
-              />
-            )
-          }}
+          renderRow={(daily, peers) => renderRow(daily, peers, true)}
         />
       ))}
+
+      {/* Dailies not scheduled today: a quiet note, or (in Edit mode) the list itself so they can still be changed. */}
+      {notToday.length > 0 &&
+        (managing ? (
+          <div role="group" aria-label="Not scheduled today" className="mt-3 border-t border-line pt-2">
+            <p className="mb-0.5 px-1 text-xs font-semibold tracking-wide text-muted uppercase">Not today</p>
+            <AnimatedList items={notToday} getKey={(d) => d.id} className="-mx-1">
+              {(daily) => renderRow(daily, [daily], false)}
+            </AnimatedList>
+          </div>
+        ) : (
+          <p className="mt-2 px-1 text-xs text-muted">
+            {notToday.length} more {notToday.length === 1 ? 'daily isn’t' : 'dailies aren’t'} scheduled today
+          </p>
+        ))}
 
       <div className="mt-2">
         {adding ? (

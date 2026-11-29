@@ -10,8 +10,15 @@ export interface Settings {
   theme: ThemePreference
   hideCompletedGoals: boolean
   hideCompletedTodos: boolean
-  /** Points needed for a "good day". */
+  /** Points needed for a "good day" (used when targetMode is "fixed"). */
   dailyTarget: number
+  /**
+   * "fixed": the target is dailyTarget every day.
+   * "percent": the target is targetPercent % of the points of the dailies
+   * scheduled that day, so days with fewer dailies (weekends) stay fair.
+   */
+  targetMode: 'fixed' | 'percent'
+  targetPercent: number
   /** Where the difficulty tiers start (by points). */
   tiers: TierThresholds
   doubleExposure: DoubleExposureSettings
@@ -105,6 +112,11 @@ export interface Daily {
   url?: string
   /** What ticking it off is worth (whole number, 0–999). */
   points: number
+  /**
+   * Days of the week it's done on (0 = Sunday … 6 = Saturday).
+   * Missing = every day (all dailies from before schedules existed).
+   */
+  scheduleDays?: number[]
 }
 
 /** One thing completed on a day, as it was AT THAT MOMENT (a snapshot). */

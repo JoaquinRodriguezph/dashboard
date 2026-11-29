@@ -1,5 +1,6 @@
 import { DEFAULT_BACKGROUND, DEFAULT_DOUBLE_EXPOSURE, DEFAULT_POINTS, DEFAULT_SETTINGS, exportAll, getPhotos } from '../storage'
 import { toDateKey } from './dates'
+import { normalizeSchedule } from './schedule'
 import { DEFAULT_TIERS, validTiers } from './tiers'
 import type { TierThresholds, BackgroundSettings, DateKey, DayItem, DayRecord, DoubleExposureSettings, ImportData, Photo, Settings, Todo } from '../types'
 
@@ -14,7 +15,8 @@ import type { TierThresholds, BackgroundSettings, DateKey, DayItem, DayRecord, D
 //   3: adds "todos" and "ideas" (optional on import: a file without them keeps your current ones)
 //   4: adds points on dailies/tasks, settings.dailyTarget, "history" and "historyStart"
 //      (missing points → 10; a file without history keeps your current history)
-//   5: adds settings.tiers (difficulty thresholds)
+//   5: adds settings.tiers, weekday schedules on dailies, settings.targetMode/targetPercent
+//      (all optional: missing = defaults, i.e. every day and a fixed target)
 // Older versions are still accepted; missing fields get their defaults.
 
 const APP_ID = 'personal-dashboard'
@@ -137,6 +139,16 @@ function validateBackground(raw: unknown): BackgroundSettings {
   return { panZoom: flag('panZoom'), grain: flag('grain'), glow: flag('glow'), live: flag('live') }
 }
 
+/** A daily's weekdays: missing = every day; otherwise a non-empty list of 0–6. */
+function scheduleDays(o: Obj, where: string): number[] | undefined {
+  const v = o.scheduleDays
+  if (v === undefined) return undefined
+  if (!Array.isArray(v) || v.length === 0 || !v.every((d) => Number.isInteger(d) && d >= 0 && d <= 6)) {
+    fail(`${where}: "scheduleDays" should be a list of weekdays 0–6`)
+  }
+  return normalizeSchedule(v as number[])
+}
+
 /** Tier thresholds: used if they make sense (see validTiers), otherwise the defaults. */
 function validateTiers(raw: unknown): TierThresholds {
   const t = isObj(raw) ? { mediumFrom: raw.mediumFrom, hardFrom: raw.hardFrom } : {}
@@ -154,6 +166,8 @@ function validateData(d: Obj): ImportData {
     hideCompletedTodos: typeof s.hideCompletedTodos === 'boolean' ? s.hideCompletedTodos : DEFAULT_SETTINGS.hideCompletedTodos,
     dailyTarget: points(s, 'dailyTarget', 'settings', DEFAULT_SETTINGS.dailyTarget), // absent before v4 → default
     tiers: validateTiers(s.tiers), // absent before v5 → default
+    targetMode: s.targetMode === 'percent' ? 'percent' : 'fixed', // absent before v5 → fixed (as it always was)
+    targetPercent: points(s, 'targetPercent', 'settings', DEFAULT_SETTINGS.targetPercent),
     doubleExposure: validateDoubleExposure(s.doubleExposure), // absent in v1 backups → defaults
     background: validateBackground(s.background), // absent before v3 → defaults
   }
@@ -163,7 +177,13 @@ function validateData(d: Obj): ImportData {
 
   return {
     settings,
-    dailies: list(d, 'dailies', (v, w) => ({ id: str(v, 'id', w), title: str(v, 'title', w), url: optStr(v, 'url', w), points: points(v, 'points', w) })),
+    dailies: list(d, 'dailies', (v, w) => ({
+      id: str(v, 'id', w),
+      title: str(v, 'title', w),
+      url: optStr(v, 'url', w),
+      points: points(v, 'points', w),
+      scheduleDays: scheduleDays(v, w),
+    })),
     dailyChecks: { date: typeof c.date === 'string' ? c.date : '', doneIds },
     weeklyGoals: list(d, 'weeklyGoals', (v, w) => {
       const weekStart = str(v, 'weekStart', w)

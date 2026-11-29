@@ -1,17 +1,21 @@
+import { scheduleOf } from './schedule'
 import type { Daily } from '../types'
 
-/** All your dailies' points added up: what a "perfect" day of dailies is worth. */
-export function dailiesTotal(dailies: Pick<Daily, 'points'>[]): number {
-  return dailies.reduce((sum, d) => sum + (d.points ?? 0), 0)
+/**
+ * What an average day of dailies is worth: each daily's points × the share of
+ * the week it's scheduled on. (Without schedules, that's simply the total.)
+ */
+export function averageDayPoints(dailies: Pick<Daily, 'points' | 'scheduleDays'>[]): number {
+  return Math.round(dailies.reduce((sum, d) => sum + (d.points ?? 0) * (scheduleOf(d).length / 7), 0))
 }
 
 /**
- * A sensible daily target: 80% of your dailies' total, rounded to the nearest 5
- * (at least 10). Not 100%: a good day shouldn't require every single thing,
- * and To-Do tasks can make up the rest.
+ * A sensible fixed daily target: 80% of an average day's dailies, rounded to
+ * the nearest 5 (at least 10). Not 100%: a good day shouldn't require every
+ * single thing, and To-Do tasks can make up the rest.
  */
-export function suggestTarget(dailies: Pick<Daily, 'points'>[]): number {
-  return Math.max(10, Math.round((dailiesTotal(dailies) * 0.8) / 5) * 5)
+export function suggestTarget(dailies: Pick<Daily, 'points' | 'scheduleDays'>[]): number {
+  return Math.max(10, Math.round((averageDayPoints(dailies) * 0.8) / 5) * 5)
 }
 
 /** Whole points from 0 to 999 (what the number inputs accept). */

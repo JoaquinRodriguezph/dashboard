@@ -23,6 +23,10 @@ export interface DailyRowProps {
   onDelete: () => void
   /** Only when another daily has the same points (otherwise the points decide its place). */
   canDrag: boolean
+  /** Not scheduled today: shown only in Edit mode, without a checkbox. */
+  inactive?: boolean
+  /** e.g. "Weekdays", shown as a small chip (in Edit mode). */
+  scheduleText?: string
 }
 
 /**
@@ -30,7 +34,21 @@ export interface DailyRowProps {
  * Hard dailies get a warm bar on the left and a bolder title, so they stand out.
  * Draggable by its grip handle (only the handle, so taps and scrolling elsewhere work normally).
  */
-export function DailyRow({ daily, tier, done, onToggle, managing, upId, downId, onMoveTo, onEdit, onDelete, canDrag }: DailyRowProps) {
+export function DailyRow({
+  daily,
+  tier,
+  done,
+  onToggle,
+  managing,
+  upId,
+  downId,
+  onMoveTo,
+  onEdit,
+  onDelete,
+  canDrag,
+  inactive,
+  scheduleText,
+}: DailyRowProps) {
   const [{ glow }, glowApi] = useSpring(() => ({ glow: 0 }))
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({
     id: daily.id,
@@ -55,7 +73,7 @@ export function DailyRow({ daily, tier, done, onToggle, managing, upId, downId, 
       }}
       className={`flex items-center gap-1 rounded-xl border-l-[3px] px-1 transition-colors hover:bg-surface-hover/70 active:bg-surface-hover ${
         tier === 'hard' ? 'border-hard bg-hard/6' : 'border-transparent'
-      } ${isDragging ? 'relative z-10 bg-surface shadow-lg ring-1 ring-accent/40' : ''}`}
+      } ${isDragging ? 'relative z-10 bg-surface shadow-lg ring-1 ring-accent/40' : ''} ${inactive ? 'opacity-60' : ''}`}
     >
       {canDrag ? (
         <button
@@ -72,17 +90,23 @@ export function DailyRow({ daily, tier, done, onToggle, managing, upId, downId, 
           <GripVertical size={16} />
         </button>
       ) : (
-        // Keeps the checkboxes lined up when there's no handle.
-        <span className="-mr-1 w-6 shrink-0" aria-hidden />
+        // Keeps the checkboxes lined up when there's no handle (not needed in Edit mode: no checkboxes).
+        !managing && <span className="-mr-1 w-6 shrink-0" aria-hidden />
       )}
-      <CheckButton checked={done} label={daily.title} onChange={handleToggle} />
+      {/* In Edit mode there's no ticking (and a phone needs the room for the edit buttons). */}
+      {!managing && !inactive && <CheckButton checked={done} label={daily.title} onChange={handleToggle} />}
       {daily.url ? (
         <a href={daily.url} target="_blank" rel="noopener noreferrer" className={`${titleClass} rounded hover:underline`}>
           <StrikeText struck={done}>{daily.title}</StrikeText>
         </a>
       ) : (
-        <span onClick={() => handleToggle(!done)} className={`${titleClass} cursor-pointer select-none`}>
+        <span onClick={() => !inactive && handleToggle(!done)} className={`${titleClass} ${inactive ? '' : 'cursor-pointer'} select-none`}>
           <StrikeText struck={done}>{daily.title}</StrikeText>
+        </span>
+      )}
+      {scheduleText && (
+        <span className="hidden shrink-0 rounded-full border border-line px-1.5 py-0.5 text-[11px] leading-none text-muted sm:inline">
+          {scheduleText}
         </span>
       )}
       <PointsBadge points={daily.points} muted={done} />
