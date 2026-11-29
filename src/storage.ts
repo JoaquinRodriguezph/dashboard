@@ -17,6 +17,7 @@
 import { addDays, fromDateKey, toDateKey } from './lib/dates'
 import { idbDelete, idbGet, idbGetAll, idbPut, idbReplaceAll } from './lib/idb'
 import { suggestTarget } from './lib/score'
+import { DEFAULT_TIERS } from './lib/tiers'
 import type {
   BackgroundSettings,
   AllData,
@@ -106,7 +107,7 @@ const nowIso = () => new Date().toISOString()
 // once at startup (App waits for it before showing any section).
 
 const SCHEMA_KEY = 'dash.schemaVersion'
-const CURRENT_SCHEMA = 6
+const CURRENT_SCHEMA = 7
 
 const MIGRATIONS: Record<number, () => void> = {
   // v1 → v2: settings gained `doubleExposure`. Fill in its defaults.
@@ -151,6 +152,11 @@ const MIGRATIONS: Record<number, () => void> = {
       ...todos.filter((t) => t.completed && t.completedAt && toDateKey(new Date(t.completedAt)) === today).map((t) => todoItem(t, t.completedAt)),
     ]
     if (doneToday.length > 0) updateDay(today, (r) => ({ ...r, items: doneToday }))
+  },
+  // v6 → v7: difficulty tiers (Easy / Medium / Hard thresholds in settings).
+  7: () => {
+    const stored = read<Partial<Settings> | null>(KEYS.settings, null)
+    if (stored) write(KEYS.settings, mergeSettings(stored))
   },
 }
 
@@ -207,6 +213,7 @@ export const DEFAULT_SETTINGS: Settings = {
   hideCompletedGoals: false,
   hideCompletedTodos: false,
   dailyTarget: 50,
+  tiers: DEFAULT_TIERS,
   doubleExposure: DEFAULT_DOUBLE_EXPOSURE,
   background: DEFAULT_BACKGROUND,
 }
@@ -218,6 +225,7 @@ function mergeSettings(stored: Partial<Settings>): Settings {
     ...stored,
     doubleExposure: { ...DEFAULT_DOUBLE_EXPOSURE, ...stored.doubleExposure },
     background: { ...DEFAULT_BACKGROUND, ...stored.background },
+    tiers: { ...DEFAULT_TIERS, ...stored.tiers },
   }
 }
 

@@ -12,8 +12,16 @@ export interface Settings {
   hideCompletedTodos: boolean
   /** Points needed for a "good day". */
   dailyTarget: number
+  /** Where the difficulty tiers start (by points). */
+  tiers: TierThresholds
   doubleExposure: DoubleExposureSettings
   background: BackgroundSettings
+}
+
+/** Easy = below mediumFrom, Medium = mediumFrom up to hardFrom − 1, Hard = hardFrom and up. */
+export interface TierThresholds {
+  mediumFrom: number
+  hardFrom: number
 }
 
 /** Sections that can be collapsed into a one-line header. */

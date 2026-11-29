@@ -1,6 +1,7 @@
 import { DEFAULT_BACKGROUND, DEFAULT_DOUBLE_EXPOSURE, DEFAULT_POINTS, DEFAULT_SETTINGS, exportAll, getPhotos } from '../storage'
 import { toDateKey } from './dates'
-import type { BackgroundSettings, DateKey, DayItem, DayRecord, DoubleExposureSettings, ImportData, Photo, Settings, Todo } from '../types'
+import { DEFAULT_TIERS, validTiers } from './tiers'
+import type { TierThresholds, BackgroundSettings, DateKey, DayItem, DayRecord, DoubleExposureSettings, ImportData, Photo, Settings, Todo } from '../types'
 
 // A backup file looks like:
 //   { "app": "personal-dashboard", "version": 2, "exportedAt": "...",
@@ -13,10 +14,11 @@ import type { BackgroundSettings, DateKey, DayItem, DayRecord, DoubleExposureSet
 //   3: adds "todos" and "ideas" (optional on import: a file without them keeps your current ones)
 //   4: adds points on dailies/tasks, settings.dailyTarget, "history" and "historyStart"
 //      (missing points → 10; a file without history keeps your current history)
+//   5: adds settings.tiers (difficulty thresholds)
 // Older versions are still accepted; missing fields get their defaults.
 
 const APP_ID = 'personal-dashboard'
-const VERSION = 4
+const VERSION = 5
 const MAX_FILE_BYTES = 100 * 1024 * 1024 // photos make backups big
 
 /** How a photo is written in the JSON file: the JPEG as a base64 "data URL". */
@@ -135,6 +137,12 @@ function validateBackground(raw: unknown): BackgroundSettings {
   return { panZoom: flag('panZoom'), grain: flag('grain'), glow: flag('glow'), live: flag('live') }
 }
 
+/** Tier thresholds: used if they make sense (see validTiers), otherwise the defaults. */
+function validateTiers(raw: unknown): TierThresholds {
+  const t = isObj(raw) ? { mediumFrom: raw.mediumFrom, hardFrom: raw.hardFrom } : {}
+  return validTiers(t as TierThresholds) ? (t as TierThresholds) : DEFAULT_TIERS
+}
+
 function validateData(d: Obj): ImportData {
   const s = isObj(d.settings) ? d.settings : fail('"settings" is missing')
   const theme = s.theme ?? DEFAULT_SETTINGS.theme
@@ -145,6 +153,7 @@ function validateData(d: Obj): ImportData {
     hideCompletedGoals: typeof s.hideCompletedGoals === 'boolean' ? s.hideCompletedGoals : DEFAULT_SETTINGS.hideCompletedGoals,
     hideCompletedTodos: typeof s.hideCompletedTodos === 'boolean' ? s.hideCompletedTodos : DEFAULT_SETTINGS.hideCompletedTodos,
     dailyTarget: points(s, 'dailyTarget', 'settings', DEFAULT_SETTINGS.dailyTarget), // absent before v4 → default
+    tiers: validateTiers(s.tiers), // absent before v5 → default
     doubleExposure: validateDoubleExposure(s.doubleExposure), // absent in v1 backups → defaults
     background: validateBackground(s.background), // absent before v3 → defaults
   }

@@ -1,6 +1,6 @@
 import type { ComponentType } from 'react'
 import { Affirmations } from './Affirmations'
-import { Dailies } from './Dailies'
+import { Dailies } from './dailies/Dailies'
 import { Goals } from './Goals'
 import { Ideas } from './Ideas'
 import { Todo } from './todo/Todo'
