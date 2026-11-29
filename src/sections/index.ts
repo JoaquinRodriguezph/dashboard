@@ -3,6 +3,7 @@ import { Affirmations } from './Affirmations'
 import { Dailies } from './dailies/Dailies'
 import { Goals } from './Goals'
 import { Ideas } from './Ideas'
+import { Rewards } from './Rewards'
 import { Todo } from './todo/Todo'
 import { WeeklyGoal } from './WeeklyGoal'
 
@@ -35,8 +36,9 @@ export const ROWS: { id: string; areas: SectionArea[]; gridClass: string }[] = [
 export const SECTIONS: SectionConfig[] = [
   { id: 'dailies', component: Dailies, area: 'center', mobileOrder: 1 },
   { id: 'todo', component: Todo, area: 'right', mobileOrder: 2 },
-  { id: 'affirmations', component: Affirmations, area: 'left', mobileOrder: 3 },
-  { id: 'weekly-goal', component: WeeklyGoal, area: 'left', mobileOrder: 4 },
-  { id: 'goals', component: Goals, area: 'bottomLeft', mobileOrder: 5 },
-  { id: 'ideas', component: Ideas, area: 'bottomRight', mobileOrder: 6 },
+  { id: 'rewards', component: Rewards, area: 'right', mobileOrder: 3 },
+  { id: 'affirmations', component: Affirmations, area: 'left', mobileOrder: 4 },
+  { id: 'weekly-goal', component: WeeklyGoal, area: 'left', mobileOrder: 5 },
+  { id: 'goals', component: Goals, area: 'bottomLeft', mobileOrder: 6 },
+  { id: 'ideas', component: Ideas, area: 'bottomRight', mobileOrder: 7 },
 ]

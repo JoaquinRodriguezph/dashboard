@@ -1,9 +1,10 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { ArrowLeft, Flame, Trophy } from 'lucide-react'
+import { ArrowLeft, Flame, Snowflake, Trophy } from 'lucide-react'
 import { buttonClass } from '../components/buttonStyles'
 import { Card } from '../components/Card'
 import { addDays, fromDateKey, toDateKey, weekStartOf } from '../lib/dates'
-import { streaks, summarize, type PeriodSummary } from '../lib/stats'
+import { useSettings } from '../lib/settings'
+import { streaks, summarize, weekOf, type PeriodSummary } from '../lib/stats'
 import { useToday } from '../lib/useToday'
 import { DayDetails } from '../stats/DayDetails'
 import { Heatmap } from '../stats/Heatmap'
@@ -32,7 +33,11 @@ export default function StatsPage({ onBack }: { onBack: () => void }) {
   }, [today])
 
   const byDate = new Map((days ?? []).map((d) => [d.date, d]))
-  const { current, best } = streaks(days ?? [], today)
+  const { settings } = useSettings()
+  const freezeOn = settings.motivation.streakFreeze
+  const { current, best, frozen } = streaks(days ?? [], today, { freeze: freezeOn })
+  const thisWeek = weekOf(today)
+  const frozenThisWeek = frozen.find((d) => weekOf(d) === thisWeek)
   const weekFrom = weekStartOf(fromDateKey(today))
   const monthFrom = `${today.slice(0, 8)}01`
   const week = summarize((days ?? []).filter((d) => d.date >= weekFrom))
@@ -56,6 +61,14 @@ export default function StatsPage({ onBack }: { onBack: () => void }) {
             <StatCard title="Current streak" icon={<Flame size={18} className="text-accent" />}>
               <Big>{current}</Big> <Unit>day{current === 1 ? '' : 's'}</Unit>
               <Sub>target reached in a row</Sub>
+              {freezeOn && (
+                <p className="mt-1.5 flex items-center gap-1 text-xs">
+                  <Snowflake size={13} className="shrink-0 text-sky-500" aria-hidden />
+                  {frozenThisWeek
+                    ? `Freeze used ${fromDateKey(frozenThisWeek).toLocaleDateString(undefined, { weekday: 'short' })}, back Sunday`
+                    : 'Freeze ready this week'}
+                </p>
+              )}
             </StatCard>
             <StatCard title="Best streak" icon={<Trophy size={18} className="text-accent" />}>
               <Big>{best}</Big> <Unit>day{best === 1 ? '' : 's'}</Unit>
@@ -66,7 +79,7 @@ export default function StatsPage({ onBack }: { onBack: () => void }) {
           </div>
 
           <Card title="Activity" meta="Tap a day for details">
-            <Heatmap days={days} start={start} today={today} selected={selected} onSelect={setSelected} />
+            <Heatmap days={days} start={start} today={today} selected={selected} onSelect={setSelected} frozen={frozen} />
           </Card>
 
           <div className="grid gap-4 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)] lg:items-start lg:gap-6">

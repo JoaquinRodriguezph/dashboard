@@ -47,6 +47,9 @@ export function DayDetails({ date, day, today }: DayDetailsProps) {
                   <ListChecks size={15} className="shrink-0 text-accent" aria-label="Task" />
                 )}
                 <span className="min-w-0 flex-1 break-words">{item.name}</span>
+                {item.bonus ? (
+                  <span className="shrink-0 rounded-full bg-amber-400/25 px-1.5 text-xs font-medium tabular-nums">+{item.bonus} bonus</span>
+                ) : null}
                 <span className="shrink-0 text-muted tabular-nums">{item.points} pts</span>
               </li>
             ))}

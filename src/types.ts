@@ -21,6 +21,8 @@ export interface Settings {
   targetPercent: number
   /** Where the difficulty tiers start (by points). */
   tiers: TierThresholds
+  /** The reward loop: each part can be switched off in Settings → Motivation. */
+  motivation: MotivationSettings
   doubleExposure: DoubleExposureSettings
   background: BackgroundSettings
 }
@@ -31,8 +33,52 @@ export interface TierThresholds {
   hardFrom: number
 }
 
+export interface MotivationSettings {
+  /** The reward shop and the "pts to …" line. */
+  rewards: boolean
+  /** Levels from lifetime points, with a level-up celebration. */
+  levels: boolean
+  /** About 1 in 8 ticks gives bonus points. */
+  bonuses: boolean
+  /** One missed day per week doesn't break the streak. */
+  streakFreeze: boolean
+  /** Yesterday's summary on the first open of the day. */
+  morningRecap: boolean
+  /** "+15" flying from the checkbox into the score. */
+  flyingPoints: boolean
+  /** A short buzz on ticks (Android phones). */
+  vibration: boolean
+  /** A soft chime on ticks. Off by default. */
+  sound: boolean
+}
+
+/** Something to spend points on, e.g. "Milk tea" for 300 pts. */
+export interface Reward {
+  id: string
+  title: string
+  price: number
+  createdAt: string
+}
+
+/** One purchase from the reward shop, as it was then (a snapshot, like DayItem). */
+export interface Redemption {
+  id: string
+  rewardId: string
+  title: string
+  price: number
+  at: string
+}
+
+/** Small bits of progress state that belong with the data (and the backup). */
+export interface Progress {
+  /** The reward you're saving for (shown on the Dailies card). */
+  goalRewardId?: string
+  /** The highest level already celebrated, so each level-up celebrates once. */
+  levelCelebrated: number
+}
+
 /** Sections that can be collapsed into a one-line header. */
-export type CollapsibleSection = 'todo' | 'ideas' | 'goals'
+export type CollapsibleSection = 'todo' | 'ideas' | 'goals' | 'rewards'
 
 /**
  * Display preferences for THIS device only (like the theme). Not part of
@@ -42,6 +88,8 @@ export interface DevicePrefs {
   /** true = collapsed. */
   collapsed: Record<CollapsibleSection, boolean>
   todoView: 'list' | 'calendar'
+  /** The day the morning recap was last shown on this device. */
+  recapShownOn?: DateKey
 }
 
 /** Animations on the full-page photo background. All are skipped with "reduce motion". */
@@ -135,6 +183,8 @@ export interface DayItem {
   id: string
   name: string
   points: number
+  /** Extra points from a lucky "Bonus!" tick (counted in the score). */
+  bonus?: number
   /** When it was completed (ISO timestamp). */
   at: string
 }
@@ -212,6 +262,9 @@ export interface AllData {
   history: Record<DateKey, DayRecord>
   /** The first day history was kept. */
   historyStart: DateKey | null
+  rewards: Reward[]
+  redemptions: Redemption[]
+  progress: Progress
 }
 
 /** Something I could do. Can be sent to the To-Do list, after which it's marked as added. */
@@ -228,5 +281,5 @@ export interface Idea {
  * What an import provides. Lists that were added in later versions are optional:
  * an older backup doesn't have them, and importing it keeps the current ones.
  */
-type AddedLater = 'todos' | 'ideas' | 'history' | 'historyStart'
+type AddedLater = 'todos' | 'ideas' | 'history' | 'historyStart' | 'rewards' | 'redemptions' | 'progress'
 export type ImportData = Omit<AllData, AddedLater> & Partial<Pick<AllData, AddedLater>>

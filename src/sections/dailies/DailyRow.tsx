@@ -81,6 +81,7 @@ export function DailyRow({
   return (
     <animated.div
       ref={setNodeRef}
+      data-daily-id={daily.id}
       style={{
         backgroundColor: glow.to((g) => `color-mix(in oklab, var(--accent) ${g * 18}%, transparent)`),
         // dnd-kit moves rows with a transform while dragging and animates them into place.

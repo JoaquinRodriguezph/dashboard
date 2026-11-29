@@ -1,8 +1,8 @@
-import { DEFAULT_BACKGROUND, DEFAULT_DOUBLE_EXPOSURE, DEFAULT_POINTS, DEFAULT_SETTINGS, exportAll, getPhotos } from '../storage'
+import { DEFAULT_BACKGROUND, DEFAULT_DOUBLE_EXPOSURE, DEFAULT_MOTIVATION, DEFAULT_POINTS, DEFAULT_SETTINGS, exportAll, getPhotos } from '../storage'
 import { toDateKey } from './dates'
 import { normalizeSchedule } from './schedule'
 import { DEFAULT_TIERS, validTiers } from './tiers'
-import type { DailyStep, TierThresholds, BackgroundSettings, DateKey, DayItem, DayRecord, DoubleExposureSettings, ImportData, Photo, Settings, Todo } from '../types'
+import type { DailyStep, MotivationSettings, Progress, Redemption, Reward, TierThresholds, BackgroundSettings, DateKey, DayItem, DayRecord, DoubleExposureSettings, ImportData, Photo, Settings, Todo } from '../types'
 
 // A backup file looks like:
 //   { "app": "personal-dashboard", "version": 2, "exportedAt": "...",
@@ -18,10 +18,12 @@ import type { DailyStep, TierThresholds, BackgroundSettings, DateKey, DayItem, D
 //   5: adds settings.tiers, weekday schedules on dailies, settings.targetMode/targetPercent
 //      (all optional: missing = defaults, i.e. every day and a fixed target)
 //   6: adds "steps" on dailies and dailyChecks.steps (today's checked steps); both optional
+//   7: adds "rewards", "redemptions", "progress", settings.motivation and bonus points on
+//      history items (all optional: a file without them keeps your current rewards)
 // Older versions are still accepted; missing fields get their defaults.
 
 const APP_ID = 'personal-dashboard'
-const VERSION = 6
+const VERSION = 7
 const MAX_FILE_BYTES = 100 * 1024 * 1024 // photos make backups big
 
 /** How a photo is written in the JSON file: the JPEG as a base64 "data URL". */
@@ -188,6 +190,7 @@ function validateData(d: Obj): ImportData {
     hideCompletedTodos: typeof s.hideCompletedTodos === 'boolean' ? s.hideCompletedTodos : DEFAULT_SETTINGS.hideCompletedTodos,
     dailyTarget: points(s, 'dailyTarget', 'settings', DEFAULT_SETTINGS.dailyTarget), // absent before v4 → default
     tiers: validateTiers(s.tiers), // absent before v5 → default
+    motivation: validateMotivation(s.motivation), // absent before v7 → defaults
     targetMode: s.targetMode === 'percent' ? 'percent' : 'fixed', // absent before v5 → fixed (as it always was)
     targetPercent: points(s, 'targetPercent', 'settings', DEFAULT_SETTINGS.targetPercent),
     doubleExposure: validateDoubleExposure(s.doubleExposure), // absent in v1 backups → defaults
@@ -239,7 +242,44 @@ function validateData(d: Obj): ImportData {
           })),
     history: d.history === undefined ? undefined : validateHistory(d.history),
     historyStart: d.historyStart === undefined || d.historyStart === null ? undefined : dateKey(d.historyStart, 'historyStart'),
+    rewards: d.rewards === undefined ? undefined : list(d, 'rewards', (v, w): Reward => ({
+      id: str(v, 'id', w),
+      title: str(v, 'title', w),
+      price: price(v, w),
+      createdAt: str(v, 'createdAt', w),
+    })),
+    redemptions: d.redemptions === undefined ? undefined : list(d, 'redemptions', (v, w): Redemption => ({
+      id: str(v, 'id', w),
+      rewardId: str(v, 'rewardId', w),
+      title: str(v, 'title', w),
+      price: price(v, w),
+      at: str(v, 'at', w),
+    })),
+    progress: d.progress === undefined ? undefined : validateProgress(d.progress),
   }
+}
+
+/** A reward's price: a whole number from 1 to 100,000. */
+function price(o: Obj, where: string): number {
+  const v = o.price
+  return Number.isInteger(v) && (v as number) >= 1 && (v as number) <= 100_000 ? (v as number) : fail(`${where}: "price" should be a whole number from 1 to 100000`)
+}
+
+function validateProgress(raw: unknown): Progress {
+  if (!isObj(raw)) fail('"progress" should be an object')
+  const level = raw.levelCelebrated
+  return {
+    goalRewardId: optStr(raw, 'goalRewardId', 'progress'),
+    levelCelebrated: Number.isInteger(level) && (level as number) >= 1 ? (level as number) : 1,
+  }
+}
+
+/** Each motivation switch: true/false if present, otherwise its default. */
+function validateMotivation(raw: unknown): MotivationSettings {
+  const m = isObj(raw) ? raw : {}
+  const out = { ...DEFAULT_MOTIVATION }
+  for (const key of Object.keys(out) as (keyof MotivationSettings)[]) if (typeof m[key] === 'boolean') out[key] = m[key] as boolean
+  return out
 }
 
 function dateKey(v: unknown, where: string): DateKey {
@@ -263,12 +303,13 @@ function validateHistory(raw: unknown): Record<DateKey, DayRecord> {
       const w = `${where} ${item}` // e.g. "history 2026-11-17 items #1", so the message says which day
       if (v.kind !== 'daily' && v.kind !== 'todo') fail(`${w}: "kind" should be "daily" or "todo"`)
       // NaN as the fallback = "points are required here" (checked just below).
-      return { kind: v.kind, id: str(v, 'id', w), name: str(v, 'name', w), points: points(v, 'points', w, NaN), at: str(v, 'at', w) }
+      const bonus = v.bonus === undefined ? undefined : points(v, 'bonus', w)
+      return { kind: v.kind, id: str(v, 'id', w), name: str(v, 'name', w), points: points(v, 'points', w, NaN), bonus, at: str(v, 'at', w) }
     })
     if (items.some((i) => Number.isNaN(i.points))) fail(`${where}: every item needs points`)
     const target = points(value, 'target', where, NaN)
     if (Number.isNaN(target)) fail(`${where}: "target" is missing`)
-    const score = items.reduce((sum, i) => sum + i.points, 0)
+    const score = items.reduce((sum, i) => sum + i.points + (i.bonus ?? 0), 0)
     out[key] = { date: key, items, score, target, reached: score >= target && score > 0, reachedAt: optStr(value, 'reachedAt', where) }
   }
   return out

@@ -17,6 +17,8 @@ export interface TextField {
   type?: 'text' | 'url' | 'date' | 'number' | 'weekdays'
   /** Text after a number box, e.g. "pts". */
   suffix?: string
+  /** Largest number allowed in a "number" box (default 999). */
+  max?: number
   /** Return an error message to block saving, or null if the value is fine. */
   validate?: (value: string) => string | null
 }
@@ -84,7 +86,7 @@ export function TextForm({ fields, submitLabel, onSubmit, onCancel, clearOnSubmi
                 type="number"
                 inputMode="numeric"
                 min={0}
-                max={999}
+                max={f.max ?? 999}
                 step={1}
                 value={values[f.name]}
                 onChange={(e) => setValues((v) => ({ ...v, [f.name]: e.target.value }))}

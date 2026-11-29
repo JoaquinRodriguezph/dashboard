@@ -7,6 +7,7 @@ import { IconButton } from '../../components/IconButton'
 import { Tabs } from '../../components/Tabs'
 import { TextForm } from '../../components/TextForm'
 import { useCollapsible, useSettings, useTodoView } from '../../lib/settings'
+import { tickFeedback } from '../../lib/feedback'
 import { dueStatus, sortTodos } from '../../lib/todos'
 import { useToday } from '../../lib/useToday'
 import {
@@ -74,7 +75,11 @@ export function Todo() {
 
   // The same actions for both views.
   const actions: TodoActions = {
-    onToggle: async (t, completed) => setTodos(await setTodoCompleted(t.id, completed)),
+    onToggle: async (t, completed) => {
+      const origin = document.activeElement // the checkbox that was just clicked
+      setTodos(await setTodoCompleted(t.id, completed))
+      if (completed) void tickFeedback('todo', t.id, origin)
+    },
     onUpdate: async (t, input) => setTodos(await updateTodo(t.id, input)),
     onDelete: async (t) => {
       if (!window.confirm(`Delete "${t.text}"?`)) return

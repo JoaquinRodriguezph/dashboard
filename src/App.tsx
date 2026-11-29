@@ -6,7 +6,9 @@ import { useHashRoute } from './lib/useHashRoute'
 import { useReducedMotion } from './lib/useReducedMotion'
 import { useSettings } from './lib/settings'
 import { useTheme } from './lib/useTheme'
+import { FeedbackLayer } from './components/FeedbackLayer'
 import { Header } from './sections/Header'
+import { MorningRecap } from './sections/MorningRecap'
 import { ROWS, SECTIONS } from './sections'
 
 // The settings dialog (photo upload, sliders, backup) is only needed once you
@@ -62,10 +64,13 @@ export default function App() {
                 setSettingsOpen(true)
               }}
             />
+            <MorningRecap />
             <Sections />
           </>
         )}
       </div>
+
+      <FeedbackLayer />
 
       {settingsLoaded && (
         <Suspense fallback={null}>

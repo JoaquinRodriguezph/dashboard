@@ -3,9 +3,14 @@
 My personal dashboard: a Chrome startup page and an installable Android app (PWA).
 
 - **Dailies** (the main focus): a checklist that resets at local midnight, with optional
-  links and **drag-to-reorder**
+  links, **grouped by difficulty** (Hard → Medium → Easy), **weekday schedules**, and
+  **steps** that break a vague daily into concrete actions
 - **Points and a daily target:** every daily and task is worth points; today's score is a
-  ring next to Dailies ("45 / 60 pts") with a small celebration when you reach the target
+  ring next to Dailies ("45 / 60 pts") with a small celebration when you reach the target.
+  The target is fixed, or a percentage of the points scheduled that day
+- **A reward loop:** spend points in your own **reward shop**, **level up**, surprise
+  **bonus** points, a weekly **streak freeze**, a **morning recap**, and instant feedback
+  on every tick (flying points, a buzz on Android, an optional soft chime)
 - **Statistics page:** a heatmap of your days, streaks, week/month totals and a 30-day chart,
   from a history that saves every day
 - **To-Do:** one-off tasks with optional due dates, as a sorted **list** or a **month calendar**
@@ -219,15 +224,55 @@ A place to dump things you could do.
 - **Send to To-Do** (the list-plus icon): pick an optional due date and it becomes a To-Do
   task. The idea stays in the list, marked **"Added to To-Do"**.
 
-### Dailies: drag to reorder (`sections/Dailies.tsx`, using @dnd-kit)
+### Dailies (`sections/dailies/`)
 
-- **Drag the ⋮⋮ handle** on the left of a task, with a mouse or with your finger on the phone.
-  Only the handle starts a drag (it has `touch-action: none`), so swiping anywhere else
-  scrolls the page and tapping still checks tasks off.
-- **Keyboard:** Tab to a handle, press **Space** to pick it up, **↑/↓** to move, **Space** to
-  drop (Esc cancels). Screen readers announce the task name and position.
-- The new order is saved straight away (`setDailyOrder` in storage.ts).
-- The ↑/↓ buttons in **Edit** mode still work too.
+`Dailies.tsx` owns the data and actions, `TierGroup.tsx` draws one difficulty tier and
+`DailyRow.tsx` one daily.
+
+#### Difficulty tiers (`lib/tiers.ts`)
+
+- A daily's **points decide its tier**: **Easy** 1–10, **Medium** 11–25, **Hard** 26+.
+  Change where Medium and Hard start in **Settings → Difficulty tiers**.
+- They're listed **Hard → Medium → Easy**, each with a small label. Inside a tier the
+  highest points come first. **Hard dailies stand out:** a warm bar on the left, a tinted
+  background and a bolder title.
+- **Reordering:** points decide the order, so you only drag (or use ↑/↓ in Edit mode)
+  among dailies **with the same points**. The ⋮⋮ handle only appears when there's
+  something to swap with. Only the handle starts a drag, so swiping elsewhere scrolls.
+  Keyboard: Tab to a handle, **Space** to pick it up, **↑/↓** to move, **Space** to drop
+  (Esc cancels).
+
+#### Weekday schedules (`lib/schedule.ts`)
+
+- Each daily repeats **Every day**, on **Weekdays**, or on **Custom** days (S M T W T F S
+  toggle buttons) in its edit form.
+- A daily that isn't scheduled today is **hidden** and **doesn't count** toward today's
+  possible points ("1 more daily isn't scheduled today"). In **Edit** mode they're listed
+  under "Not today" so you can still change them.
+- Dailies from before schedules existed have no `scheduleDays`, which means every day.
+
+#### Steps for vague dailies (`StepsControl.tsx`, `StepsList.tsx`, `StepsEditor.tsx`)
+
+A daily like "Job applying" is easier to start when it says exactly what to do. Give it
+**steps**: text plus an optional link (e.g. "Search on LinkedIn" → linkedin.com/jobs,
+"Apply to at least 2 positions").
+
+- **Editing:** in Edit mode, open a daily's edit form; the **Steps** box below it adds,
+  edits, deletes and reorders (↑/↓) steps, saved as you go. Hard dailies without steps
+  show a hint: "Add steps to make this easier".
+- On the row: a **"1/4 steps"** button and, under the title, the **next unchecked step**
+  ("Next: Search on LinkedIn"), highlighted again inside the checklist.
+- **Laptop:** hover the button and a popover opens after a short delay (350 ms). Click the
+  button (or tick something) to **pin** it open. **Escape**, a click outside, or tabbing
+  out closes it. With the keyboard: Enter opens it and focuses the next step.
+- **Phone:** tap the button for a **bottom sheet** (a native `<dialog>`); tap outside,
+  the ✕, or Back to close. (Which one you get depends on whether the device can hover:
+  `lib/useCanHover.ts`.)
+- **Ticking the last step ticks the daily itself**, with its points and the usual
+  animation. Unchecking a step afterwards leaves the daily ticked (you did it). You can
+  still tick the daily directly without doing every step.
+- Step ticks are saved with the daily ticks and the date (`dailyChecks.steps`), so they
+  **reset at midnight** together.
 
 ### Words of affirmation: the font (`sections/Affirmations.tsx`)
 
@@ -264,10 +309,15 @@ Tailwind class `font-affirmation`.
     whatever its due date. Un-completing it the same day takes them away.
   - Un-completing a task you finished on an **earlier** day leaves that day as it was
     (past days are final); the task simply becomes open again.
-- **Daily target** (Settings → Daily target): the score that makes it a good day. Next to the
-  box is a suggestion, 80% of your dailies' total rounded to 5 (`suggestTarget()` in
-  `lib/score.ts`), with a button to use it. Not 100%, so a good day doesn't require every
-  single thing; tasks can make up the rest.
+- **Daily target** (Settings → Daily target): the score that makes it a good day. Two modes:
+  - **Fixed points:** the same target every day. Next to the box is a suggestion, 80% of an
+    average day's dailies rounded to 5 (`suggestTarget()` in `lib/score.ts`). Not 100%,
+    so a good day doesn't require every single thing; tasks can make up the rest.
+  - **% of today's dailies** (e.g. 70%): the target is that share of the points of the
+    dailies **scheduled that day**, so a lighter weekend gets a fairer target.
+  - Each day's record stores the target that applied, so changing it later never rewrites
+    the past. The ring and the history use the same function (`targetFor()` in
+    `lib/schedule.ts`), so they always agree.
 - **The ring next to Dailies** shows "score / target pts", counts up and down with a spring,
   and under the title says e.g. "3 of 5 done · 15 pts to go". The moment you first reach the
   target that day, the small burst plays, **once per day**: unticking and ticking again, or
@@ -305,6 +355,10 @@ phone's back button) goes back.
 
 - **Current streak / best streak:** days in a row with the target reached. Today doesn't
   break your streak until it's over: in the morning your streak still shows.
+- **Streak freeze** ❄: one per week (Sunday–Saturday, not saved up). A missed day while a
+  streak is going uses it automatically and the streak carries on. It saves exactly one
+  day: two misses in a row still break it. The streak card says "Freeze ready this week"
+  or when it was used, and the heatmap shows saved days in ice blue.
 - **This week / this month** (Sunday–today, 1st–today): days the target was reached
   ("4 of 5 days"), average daily score (missed days count as 0), and total points.
 - **Activity heatmap:** one square per day, one column per week (Sunday at the top):
@@ -325,6 +379,63 @@ How it's built:
 - **No chart library:** the heatmap is a CSS grid of buttons and the bar chart is plain SVG
   drawn at its real width, so labels stay crisp on a phone. The maths (streaks, totals) is in
   `lib/stats.ts` as plain functions.
+
+---
+
+## The reward loop
+
+Every part can be switched off in **Settings → Motivation**. Sound is **off** by default.
+With your device's **reduce motion** setting on, nothing flies or bursts (bonuses and
+level-ups still show, just without movement).
+
+### Reward shop (`sections/Rewards.tsx`)
+
+- **Points are also money.** Add rewards with a price ("Milk tea · 300 pts"). The card
+  shows your **balance** = everything you've ever earned − everything you've spent.
+- **Buy** asks "Spend 300 pts on Milk tea?" first; confirm and the balance counts down
+  with a little burst and "Enjoy your Milk tea! 🎉".
+- **Spending never changes your scores, history or statistics.** It only adds an entry
+  to the **Spent** log (a snapshot: deleting or renaming a reward keeps the log as it was).
+- The balance is calculated, never stored, so it can't drift. It can go **below zero**
+  (e.g. you untick something after spending): it shows in red and you can't buy until
+  it's positive again.
+- **★ Save for** a reward to make it your goal. The Dailies card then shows e.g.
+  **"120 pts to Milk tea"** (without a goal: the cheapest reward you can't afford yet).
+
+### Levels (`lib/levels.ts`)
+
+- Your level comes from **lifetime points** (spending doesn't lower it). Each level costs
+  50 more than the one before: 100 to reach level 2, then 150, 200, …
+- The Dailies card shows "Lv 4" with a small progress bar; the reward card says how many
+  points to the next level.
+- **Level-up:** a "Level 5!" card with a burst (and a fanfare if sound is on), **once per
+  level**: the highest celebrated level is saved, so reloading or unticking and re-ticking
+  never repeats it.
+
+### Instant feedback on every tick (`lib/feedback.ts`, `components/FeedbackLayer.tsx`)
+
+- **"+15" flies** from the checkbox into the score ring, which gives a little pulse.
+- **Android phones buzz** briefly (`navigator.vibrate`; iPhones don't support it).
+- An optional **soft chime**, made in the browser with the Web Audio API (no sound files).
+- **Hard dailies** get a bigger celebration: a burst where you ticked, a bigger label, a
+  longer buzz and a three-note chime.
+
+### Bonuses (`lib/bonus.ts`)
+
+- About **1 in 8 ticks** gives **bonus points** (half the item's points, at least 5),
+  with a "Bonus! +10 pts" message.
+- Bonuses are part of that day's score, so they count toward the target, the history,
+  statistics and your balance. Day details show them as "+10 bonus".
+- **Which ticks are lucky is decided by a hash of the item and the date, not by chance at
+  the moment you tick.** Unticking and re-ticking gives the same answer, so a bonus can't
+  be "fished for", and each new day gives everything a fresh chance.
+
+### Morning recap (`sections/MorningRecap.tsx`)
+
+The first time you open the dashboard each day: yesterday's score vs target, whether you
+hit it, your current streak (and whether a freeze saved it), and how far the next reward
+is. Close it with ✕. It shows **once per day on each device** (remembered in this
+device's preferences, not in backups).
 
 ---
 
@@ -449,9 +560,10 @@ never go through it: they're read from IndexedDB and shown via `blob:` URLs.
 
 ### Backups
 
-- A backup (format version 4) contains everything: settings (including the daily target),
-  dailies and to-dos with their points, goals, ideas, affirmations, weekly goals, **the full
-  score history** and, optionally, photos. Every history record is checked on import and its
+- A backup (format version 7) contains everything: settings (daily target, tiers,
+  motivation switches), dailies (with points, schedules and steps) and to-dos, goals, ideas,
+  affirmations, weekly goals, **the full score history** (with bonuses), **rewards, the
+  Spent log, your level progress** and, optionally, photos. Every history record is checked on import and its
   score recalculated from its items.
 - **"Include photos"** (on by default) puts your photos into the backup file as base64
   text. That makes the backup complete, so one file moves everything to a new phone.
@@ -462,8 +574,9 @@ never go through it: they're read from IndexedDB and shown via `blob:` URLs.
   one asks for confirmation first and says what will happen:
   - a backup **with** photos replaces your current photos
   - a backup **with** history replaces your current history
-  - things an **older backup doesn't contain** (to-dos, ideas or history from before they
-    existed, or photos) are **kept** as they are now; items without points get 10
+  - things an **older backup doesn't contain** (to-dos, ideas, history or rewards from
+    before they existed, or photos) are **kept** as they are now; items without points get
+    10, dailies without a schedule repeat every day, and missing settings get defaults
 - The generated image isn't included in backups; it's re-created from the seed.
 
 ### Data migrations
@@ -479,6 +592,11 @@ each numbered step in `MIGRATIONS` that hasn't run yet:
 | 4 | double exposure colour mode (Natural) |
 | 5 | background animation settings |
 | 6 | points (every existing daily and task gets 10), the daily target (set to the suggestion), the history start date, and whatever was already done that day goes into its record |
+| 7 | difficulty tier thresholds (11 and 26) |
+| 8 | the target mode (stays "fixed", as before); dailies without a schedule simply count as every day |
+| 9 | motivation switches (all on except sound), and the level you've already reached counts as celebrated, so there's no surprise party for old points |
+
+(Steps needed no migration: a daily without `steps` simply has none.)
 
 Your goals were never converted. They stay exactly as they were, just shown in the new
 bottom row.
@@ -512,14 +630,22 @@ src/
 │  ├─ todos.ts            Due-date status, friendly labels, sorting, quick dates
 │  ├─ calendar.ts         Month grid (6 weeks from Sunday), task counts per day
 │  ├─ score.ts            Suggested daily target, points parsing
-│  ├─ stats.ts            Streaks and week/month summaries (pure functions)
+│  ├─ stats.ts            Streaks (with streak freeze) and week/month summaries (pure functions)
+│  ├─ tiers.ts            Easy / Medium / Hard from points, grouping, same-points reordering
+│  ├─ schedule.ts         Weekday schedules, today's scheduled points, targetFor()
+│  ├─ levels.ts           Level from lifetime points
+│  ├─ bonus.ts            Which ticks get a bonus (a hash, not Math.random)
+│  ├─ feedback.ts         "Something was just ticked" events for the FeedbackLayer
+│  ├─ sound.ts            The soft chime (Web Audio) and phone vibration
+│  ├─ useWallet.ts        Balance, rewards and progress, kept up to date; next reward
+│  ├─ useCanHover.ts      Laptop (hover popovers) or touch screen (bottom sheets)?
 │  ├─ useHashRoute.ts     The two-page router (#/stats)
 │  ├─ useElementWidth.ts  Measures a box's width (for drawing the SVG chart at real size)
 │  ├─ useToday.ts         Today's date; re-renders at midnight and when the tab wakes
 │  ├─ settings.tsx        Settings shared via React context (useSettings)
 │  ├─ useTheme.ts         Applies light/dark, follows the system in "system" mode
 │  ├─ useReducedMotion.ts Reads the OS "reduce motion" setting
-│  ├─ backup.ts           Export download + import validation (format v4, with history)
+│  ├─ backup.ts           Export download + import validation (format v7)
 │  ├─ idb.ts              Tiny IndexedDB helper, used only by storage.ts
 │  ├─ resizeImage.ts      Downscales uploads to ≤1600px JPEG
 │  ├─ grainTexture.ts     The noise tile for the living grain
@@ -532,15 +658,18 @@ src/
 │     └─ random.ts        Seeded random numbers (reproducible results)
 ├─ components/            Reusable UI: Card, CollapsibleCard, TextForm, DateField, CheckButton,
 │                         IconButton, Tabs, Switch, ProgressRing, PointsBadge, AnimatedList,
-│                         StrikeText, Celebration, buttonStyles, PageBackground
+│                         StrikeText, Celebration, ScheduleField, FeedbackLayer,
+│                         buttonStyles, PageBackground
 ├─ sections/              One file per dashboard section, plus index.ts (the registry)
-│  │                      and the header pieces (Header, SundayGoalChip)
+│  │                      and the header pieces (Header, SundayGoalChip), Rewards, MorningRecap
+│  ├─ dailies/            Dailies: Dailies.tsx (card + data), TierGroup, DailyRow, and the
+│  │                      steps (StepsControl = button + popover/sheet, StepsList, StepsEditor)
 │  └─ todo/               To-Do: Todo.tsx (card + data), TodoTaskList.tsx (rows, shared by
 │                         both views), TodoCalendar.tsx (month view)
 ├─ pages/StatsPage.tsx    The Statistics page (lazy-loaded)
 ├─ stats/                 Its parts: Heatmap, ScoreChart (SVG), DayDetails
 ├─ settings/              The settings dialog (lazy-loaded) + DoubleExposureSettings,
-│                         DailyTargetSetting
+│                         DailyTargetSetting, TierSettings, MotivationSettings
 └─ three/LiveExposure.tsx ★ The only WebGL code: live mode (lazy-loaded, off by default)
 ```
 

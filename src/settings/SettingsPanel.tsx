@@ -5,6 +5,7 @@ import { downloadBackup, parseBackupFile } from '../lib/backup'
 import { useSettings } from '../lib/settings'
 import { importAll } from '../storage'
 import { DailyTargetSetting } from './DailyTargetSetting'
+import { MotivationSettings } from './MotivationSettings'
 import { TierSettings } from './TierSettings'
 import { DoubleExposureSettings } from './DoubleExposureSettings'
 import type { ThemePreference } from '../types'
@@ -60,9 +61,10 @@ export function SettingsPanel({ open, onClose }: SettingsPanelProps) {
       `${data.affirmations.length} affirmations, ${data.weeklyGoals.length} weekly goals` +
       (data.todos ? `, ${data.todos.length} to-dos` : '') +
       (data.ideas ? `, ${data.ideas.length} ideas` : '') +
-      (data.history ? `, ${Object.keys(data.history).length} days of score history (REPLACES your current history)` : '')
+      (data.history ? `, ${Object.keys(data.history).length} days of score history (REPLACES your current history)` : '') +
+      (data.rewards ? `, ${data.rewards.length} rewards and ${data.redemptions?.length ?? 0} purchases` : '')
     // Things an older backup doesn't contain are kept as they are now.
-    const kept = [!data.todos && 'to-dos', !data.ideas && 'ideas', !data.history && 'score history', !photos && 'photos'].filter(
+    const kept = [!data.todos && 'to-dos', !data.ideas && 'ideas', !data.history && 'score history', !data.rewards && 'rewards', !photos && 'photos'].filter(
       (x): x is string => !!x,
     )
     const photoNote = photos ? `${photos.length} photo${photos.length === 1 ? '' : 's'} (these REPLACE your current photos)\n` : ''
@@ -136,6 +138,8 @@ export function SettingsPanel({ open, onClose }: SettingsPanelProps) {
           <DailyTargetSetting />
 
           <TierSettings />
+
+          <MotivationSettings />
 
           <DoubleExposureSettings />
 

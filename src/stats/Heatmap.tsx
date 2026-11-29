@@ -10,6 +10,8 @@ interface HeatmapProps {
   today: DateKey
   selected: DateKey
   onSelect: (date: DateKey) => void
+  /** Missed days a streak freeze saved: shown in ice blue. */
+  frozen?: DateKey[]
 }
 
 const SHOW_AT_LEAST_WEEKS = 26
@@ -20,6 +22,7 @@ const LEVEL_CLASS = {
   reached: 'bg-accent',
   partial: 'bg-accent/35',
   missed: 'bg-line',
+  frozen: 'bg-sky-400/70',
   before: 'bg-line/30', // before history started: not "missed", just no data
 }
 
@@ -41,7 +44,7 @@ function cellLabel(key: DateKey, day: HistoryDay | undefined, today: DateKey): s
  * week's 7 rows before moving to the next column). On a phone it scrolls
  * sideways and starts scrolled to today.
  */
-export function Heatmap({ days, start, today, selected, onSelect }: HeatmapProps) {
+export function Heatmap({ days, start, today, selected, onSelect, frozen = [] }: HeatmapProps) {
   const byDate = new Map(days.map((d) => [d.date, d]))
 
   // Which weeks to show: from the history start (at most a year back), but at
@@ -117,7 +120,9 @@ export function Heatmap({ days, start, today, selected, onSelect }: HeatmapProps
               {cells.map((key) => {
                 if (key > today) return <span key={key} aria-hidden /> // rest of this week
                 const day = key >= start ? byDate.get(key) : undefined
-                const level = day ? dayLevel(day) : 'before'
+                const isFrozen = frozen.includes(key)
+                const level = isFrozen ? 'frozen' : day ? dayLevel(day) : 'before'
+                const label = cellLabel(key, day, today) + (isFrozen ? ', streak saved by a freeze' : '')
                 const isSelected = key === selected
                 return (
                   <button
@@ -130,8 +135,8 @@ export function Heatmap({ days, start, today, selected, onSelect }: HeatmapProps
                     tabIndex={isSelected ? 0 : -1}
                     aria-pressed={isSelected}
                     aria-current={key === today ? 'date' : undefined}
-                    aria-label={cellLabel(key, day, today)}
-                    title={cellLabel(key, day, today)}
+                    aria-label={label}
+                    title={label}
                     onClick={() => onSelect(key)}
                     className={`rounded-[4px] transition-transform duration-100 hover:scale-110 active:scale-95 motion-reduce:transition-none ${LEVEL_CLASS[level]} ${
                       key === today ? 'ring-2 ring-fg ring-inset' : ''
@@ -150,6 +155,7 @@ export function Heatmap({ days, start, today, selected, onSelect }: HeatmapProps
           ['bg-accent', 'Target reached'],
           ['bg-accent/35', 'Some points'],
           ['bg-line', 'Missed'],
+          ...(frozen.length ? [['bg-sky-400/70', 'Streak freeze']] : []),
         ].map(([cls, label]) => (
           <span key={label} className="flex items-center gap-1.5">
             <span className={`size-3 rounded-[3px] ${cls}`} /> {label}

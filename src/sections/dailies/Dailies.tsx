@@ -8,6 +8,7 @@ import { pointsField } from '../../components/PointsBadge'
 import { daysToValue, valueToDays } from '../../components/ScheduleField'
 import { ProgressRing } from '../../components/ProgressRing'
 import { TextForm, type TextField } from '../../components/TextForm'
+import { tickFeedback } from '../../lib/feedback'
 import { parsePoints } from '../../lib/score'
 import { useSettings } from '../../lib/settings'
 import { EVERY_DAY, isScheduledOn, normalizeSchedule, scheduleLabel, scheduleOf, targetFor } from '../../lib/schedule'
@@ -30,6 +31,7 @@ import {
 } from '../../storage'
 import type { Daily, DailyStep, DayRecord } from '../../types'
 import { DailyRow } from './DailyRow'
+import { MotivationLine } from './MotivationLine'
 import { StepsEditor } from './StepsEditor'
 import { TierGroup } from './TierGroup'
 
@@ -127,8 +129,13 @@ export function Dailies() {
   // The same calculation storage uses for today's record, so the ring always agrees.
   const target = targetFor(settings, dailies, today)
 
+  /** Flying points, bonus, buzz… for a daily that just became done (see lib/feedback.ts). */
+  const feedback = (daily: Daily) =>
+    void tickFeedback('daily', daily.id, document.querySelector(`[data-daily-id="${daily.id}"] [role=checkbox]`), tierOf(daily.points, settings.tiers) === 'hard')
+
   const toggle = async (daily: Daily, checked: boolean) => {
     setDoneIds(await setDailyChecked(today, daily.id, checked))
+    if (checked) feedback(daily)
   }
 
   /** Ticking a step. If it was the last one, storage ticks the daily too (and adds its points). */
@@ -136,6 +143,7 @@ export function Dailies() {
     const result = await setStepChecked(today, daily.id, stepId, checked)
     setStepChecks(result.steps)
     setDoneIds(result.doneIds)
+    if (result.autoTicked) feedback(daily)
   }
 
   const saveSteps = async (daily: Daily, steps: DailyStep[]) => {
@@ -211,11 +219,18 @@ export function Dailies() {
       variant="featured"
       leading={
         <div className="relative">
-          <ProgressRing value={score} max={target} unit="pts" label={`${score} of ${target} points today`} size={84} />
+          <div data-points-target className="rounded-full">
+            <ProgressRing value={score} max={target} unit="pts" label={`${score} of ${target} points today`} size={84} />
+          </div>
           <Celebration trigger={celebrate} />
         </div>
       }
-      meta={progressLabel(doneCount, scheduled.length, score, target)}
+      meta={
+        <>
+          {progressLabel(doneCount, scheduled.length, score, target)}
+          <MotivationLine />
+        </>
+      }
       actions={
         dailies.length > 0 && (
           <button

@@ -16,6 +16,8 @@
 
 import { addDays, fromDateKey, toDateKey } from './lib/dates'
 import { idbDelete, idbGet, idbGetAll, idbPut, idbReplaceAll } from './lib/idb'
+import { bonusFor } from './lib/bonus'
+import { levelInfo } from './lib/levels'
 import { suggestTarget } from './lib/score'
 import { targetFor } from './lib/schedule'
 import { DEFAULT_TIERS } from './lib/tiers'
@@ -36,7 +38,11 @@ import type {
   HistoryDay,
   Idea,
   ImportData,
+  MotivationSettings,
   Photo,
+  Progress,
+  Redemption,
+  Reward,
   Settings,
   Todo,
   WeeklyGoal,
@@ -55,6 +61,9 @@ const KEYS = {
   ideas: 'ideas',
   history: 'history',
   historyStart: 'historyStart',
+  rewards: 'rewards',
+  redemptions: 'redemptions',
+  progress: 'progress',
 } as const
 
 /** What a new daily or task is worth unless you choose otherwise. */
@@ -108,7 +117,7 @@ const nowIso = () => new Date().toISOString()
 // once at startup (App waits for it before showing any section).
 
 const SCHEMA_KEY = 'dash.schemaVersion'
-const CURRENT_SCHEMA = 8
+const CURRENT_SCHEMA = 9
 
 const MIGRATIONS: Record<number, () => void> = {
   // v1 → v2: settings gained `doubleExposure`. Fill in its defaults.
@@ -165,6 +174,15 @@ const MIGRATIONS: Record<number, () => void> = {
     const stored = read<Partial<Settings> | null>(KEYS.settings, null)
     if (stored) write(KEYS.settings, mergeSettings(stored))
   },
+  // v8 → v9: the reward loop. Motivation settings get their defaults, and the
+  // level you've already reached counts as celebrated (no surprise level-up
+  // party for points earned before levels existed).
+  9: () => {
+    const stored = read<Partial<Settings> | null>(KEYS.settings, null)
+    if (stored) write(KEYS.settings, mergeSettings(stored))
+    const lifetime = Object.values(readHistory()).reduce((sum, r) => sum + r.score, 0)
+    write(KEYS.progress, { levelCelebrated: levelInfo(lifetime).level } satisfies Progress)
+  },
 }
 
 function storedSchemaVersion(): number {
@@ -214,6 +232,18 @@ export const DEFAULT_BACKGROUND: BackgroundSettings = {
   live: false,
 }
 
+/** Everything on, except the sound (a page making noise uninvited is rude). */
+export const DEFAULT_MOTIVATION: MotivationSettings = {
+  rewards: true,
+  levels: true,
+  bonuses: true,
+  streakFreeze: true,
+  morningRecap: true,
+  flyingPoints: true,
+  vibration: true,
+  sound: false,
+}
+
 export const DEFAULT_SETTINGS: Settings = {
   name: '',
   theme: 'system',
@@ -223,6 +253,7 @@ export const DEFAULT_SETTINGS: Settings = {
   targetMode: 'fixed',
   targetPercent: 70,
   tiers: DEFAULT_TIERS,
+  motivation: DEFAULT_MOTIVATION,
   doubleExposure: DEFAULT_DOUBLE_EXPOSURE,
   background: DEFAULT_BACKGROUND,
 }
@@ -235,6 +266,7 @@ function mergeSettings(stored: Partial<Settings>): Settings {
     doubleExposure: { ...DEFAULT_DOUBLE_EXPOSURE, ...stored.doubleExposure },
     background: { ...DEFAULT_BACKGROUND, ...stored.background },
     tiers: { ...DEFAULT_TIERS, ...stored.tiers },
+    motivation: { ...DEFAULT_MOTIVATION, ...stored.motivation },
   }
 }
 
@@ -306,7 +338,7 @@ function updateDay(date: DateKey, change: (record: DayRecord) => DayRecord): voi
   const target = currentTargetFor(date)
   const before = all[date] ?? { date, items: [], score: 0, target, reached: false }
   const changed = change({ ...before, target })
-  const score = changed.items.reduce((sum, item) => sum + item.points, 0)
+  const score = changed.items.reduce((sum, item) => sum + item.points + (item.bonus ?? 0), 0)
   const reached = score >= target && score > 0
   const next: DayRecord = { ...changed, score, reached, reachedAt: changed.reachedAt ?? (reached ? nowIso() : undefined) }
 
@@ -316,8 +348,13 @@ function updateDay(date: DateKey, change: (record: DayRecord) => DayRecord): voi
   write(KEYS.history, all)
 }
 
-const addItem = (date: DateKey, item: DayItem) =>
-  updateDay(date, (r) => ({ ...r, items: [...r.items.filter((i) => !(i.kind === item.kind && i.id === item.id)), item] }))
+/** Adds a completed item to a day, with its bonus if it's a lucky one (see lib/bonus.ts). */
+function addItem(date: DateKey, item: DayItem): void {
+  const settings = mergeSettings(read<Partial<Settings>>(KEYS.settings, {}))
+  const bonus = settings.motivation.bonuses ? bonusFor(item.kind, item.id, date, item.points) : 0
+  const withBonus: DayItem = bonus > 0 ? { ...item, bonus } : item
+  updateDay(date, (r) => ({ ...r, items: [...r.items.filter((i) => !(i.kind === item.kind && i.id === item.id)), withBonus] }))
+}
 
 const removeItem = (date: DateKey, kind: DayItem['kind'], id: string) =>
   updateDay(date, (r) => ({ ...r, items: r.items.filter((i) => !(i.kind === kind && i.id === id)) }))
@@ -375,7 +412,7 @@ export const history = {
 const DEVICE_KEY = 'dash.device'
 
 export const DEFAULT_DEVICE_PREFS: DevicePrefs = {
-  collapsed: { todo: true, ideas: true, goals: true },
+  collapsed: { todo: true, ideas: true, goals: true, rewards: false },
   todoView: 'list',
 }
 
@@ -720,6 +757,74 @@ export async function saveExposureResult(recipeKey: string, blob: Blob): Promise
   await idbPut('cache', { id: RESULT_ID, recipeKey, blob, createdAt: nowIso() })
 }
 
+// ── Rewards (the points shop) ────────────────────────────────────────────────
+// Points work like money: everything ever earned (the score history) minus
+// everything spent. The balance is never stored, only calculated, so it can't
+// get out of step. Spending only adds a redemption: scores, history and
+// statistics never change.
+
+export interface Wallet {
+  /** Every point ever earned (bonuses included). Levels use this. */
+  lifetime: number
+  spent: number
+  /** lifetime − spent. Can be negative (e.g. after unticking something you'd already spent). */
+  balance: number
+}
+
+export const rewards = {
+  async list(): Promise<Reward[]> {
+    return read<Reward[]>(KEYS.rewards, [])
+  },
+  async add(input: { title: string; price: number }): Promise<Reward[]> {
+    const list = [...(await rewards.list()), { ...input, id: newId(), createdAt: nowIso() }]
+    write(KEYS.rewards, list)
+    return list
+  },
+  async update(id: string, patch: { title?: string; price?: number }): Promise<Reward[]> {
+    const list = (await rewards.list()).map((r) => (r.id === id ? { ...r, ...patch } : r))
+    write(KEYS.rewards, list)
+    return list
+  },
+  /** Deleting a reward keeps its past redemptions (they're snapshots). */
+  async remove(id: string): Promise<Reward[]> {
+    const list = (await rewards.list()).filter((r) => r.id !== id)
+    write(KEYS.rewards, list)
+    const progress = await rewards.getProgress()
+    if (progress.goalRewardId === id) write(KEYS.progress, { ...progress, goalRewardId: undefined })
+    return list
+  },
+
+  /** Newest first. */
+  async redemptions(): Promise<Redemption[]> {
+    return read<Redemption[]>(KEYS.redemptions, [])
+  },
+
+  async wallet(): Promise<Wallet> {
+    const lifetime = Object.values(readHistory()).reduce((sum, r) => sum + r.score, 0)
+    const spent = (await rewards.redemptions()).reduce((sum, r) => sum + r.price, 0)
+    return { lifetime, spent, balance: lifetime - spent }
+  },
+
+  /** Buys a reward. Refused (returns null) if the balance is too low. */
+  async buy(id: string): Promise<Redemption | null> {
+    const reward = (await rewards.list()).find((r) => r.id === id)
+    const { balance } = await rewards.wallet()
+    if (!reward || balance < reward.price) return null
+    const redemption: Redemption = { id: newId(), rewardId: reward.id, title: reward.title, price: reward.price, at: nowIso() }
+    write(KEYS.redemptions, [redemption, ...(await rewards.redemptions())])
+    return redemption
+  },
+
+  async getProgress(): Promise<Progress> {
+    return { levelCelebrated: 1, ...read<Partial<Progress>>(KEYS.progress, {}) }
+  },
+  async saveProgress(patch: Partial<Progress>): Promise<Progress> {
+    const next = { ...(await rewards.getProgress()), ...patch }
+    write(KEYS.progress, next)
+    return next
+  },
+}
+
 // ── Backup ───────────────────────────────────────────────────────────────────
 
 export async function exportAll(): Promise<AllData> {
@@ -734,6 +839,9 @@ export async function exportAll(): Promise<AllData> {
     ideas: await getIdeas(),
     history: readHistory(),
     historyStart: read<DateKey | null>(KEYS.historyStart, null),
+    rewards: await rewards.list(),
+    redemptions: await rewards.redemptions(),
+    progress: await rewards.getProgress(),
   }
 }
 
@@ -761,4 +869,7 @@ export async function importAll(data: ImportData, photos?: Photo[]): Promise<voi
   // Last, so the imported days win over anything saveSettings() just touched.
   if (data.history) write(KEYS.history, data.history)
   if (data.historyStart) write(KEYS.historyStart, data.historyStart)
+  if (data.rewards) write(KEYS.rewards, data.rewards)
+  if (data.redemptions) write(KEYS.redemptions, data.redemptions)
+  if (data.progress) write(KEYS.progress, data.progress)
 }

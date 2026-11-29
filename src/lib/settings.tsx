@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react'
-import type { DevicePrefs, Settings } from '../types'
+import type { CollapsibleSection, DevicePrefs, Settings } from '../types'
 import {
   DEFAULT_DEVICE_PREFS,
   DEFAULT_SETTINGS,
@@ -79,7 +79,7 @@ export function useTodoView(): [view: DevicePrefs['todoView'], setView: (v: Devi
 }
 
 /** Whether a section is open on this device, and a function to open/close it. Remembered per device. */
-export function useCollapsible(section: 'todo' | 'ideas' | 'goals'): [open: boolean, toggle: () => void] {
+export function useCollapsible(section: CollapsibleSection): [open: boolean, toggle: () => void] {
   const { devicePrefs, updateDevicePrefs } = useSettings()
   const toggle = useCallback(
     () => updateDevicePrefs((p) => ({ ...p, collapsed: { ...p.collapsed, [section]: !p.collapsed[section] } })),
