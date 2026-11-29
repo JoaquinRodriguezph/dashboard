@@ -448,21 +448,59 @@ export async function setDailyOrder(ids: string[]): Promise<Daily[]> {
   return list
 }
 
+/** Today's checks (daily ids + checked steps). A record from a previous day counts as empty: the midnight reset. */
+function readChecks(today: DateKey): Required<DailyChecks> {
+  const checks = read<DailyChecks | null>(KEYS.dailyChecks, null)
+  return checks?.date === today
+    ? { date: today, doneIds: checks.doneIds, steps: checks.steps ?? {} }
+    : { date: today, doneIds: [], steps: {} }
+}
+
 /** IDs of dailies checked *today*. Checks from a previous day are ignored. */
 export async function getDailyChecks(today: DateKey): Promise<string[]> {
-  const checks = read<DailyChecks | null>(KEYS.dailyChecks, null)
-  return checks?.date === today ? checks.doneIds : []
+  return readChecks(today).doneIds
 }
 
 export async function setDailyChecked(today: DateKey, id: string, checked: boolean): Promise<string[]> {
-  const current = await getDailyChecks(today)
-  const doneIds = checked ? [...new Set([...current, id])] : current.filter((x) => x !== id)
-  write(KEYS.dailyChecks, { date: today, doneIds } satisfies DailyChecks)
+  const current = readChecks(today)
+  const doneIds = checked ? [...new Set([...current.doneIds, id])] : current.doneIds.filter((x) => x !== id)
+  write(KEYS.dailyChecks, { ...current, doneIds } satisfies DailyChecks) // keeps the step checks
   // Score: ticking adds the daily (as it is now) to today's record, unticking removes it.
   const daily = (await getDailies()).find((d) => d.id === id)
   if (checked && daily) addItem(today, dailyItem(daily))
   if (!checked) removeItem(today, 'daily', id)
   return doneIds
+}
+
+/** Checked step ids per daily, for today ({ dailyId: [stepId, …] }). */
+export async function getStepChecks(today: DateKey): Promise<Record<string, string[]>> {
+  return readChecks(today).steps
+}
+
+/**
+ * Tick or untick one step. When that makes every step of the daily checked,
+ * the daily itself is ticked too (with its points). Unticking a step never
+ * unticks the daily: you did it, so it stays done.
+ * Returns the new step checks, the done dailies, and whether it auto-ticked.
+ */
+export async function setStepChecked(
+  today: DateKey,
+  dailyId: string,
+  stepId: string,
+  checked: boolean,
+): Promise<{ steps: Record<string, string[]>; doneIds: string[]; autoTicked: boolean }> {
+  const current = readChecks(today)
+  const mine = current.steps[dailyId] ?? []
+  const nextMine = checked ? [...new Set([...mine, stepId])] : mine.filter((x) => x !== stepId)
+  const steps = { ...current.steps, [dailyId]: nextMine }
+  write(KEYS.dailyChecks, { ...current, steps } satisfies DailyChecks)
+
+  const daily = (await getDailies()).find((d) => d.id === dailyId)
+  const allDone = !!daily?.steps?.length && daily.steps.every((s) => nextMine.includes(s.id))
+  if (checked && allDone && !current.doneIds.includes(dailyId)) {
+    return { steps, doneIds: await setDailyChecked(today, dailyId, true), autoTicked: true }
+  }
+  return { steps, doneIds: current.doneIds, autoTicked: false }
 }
 
 // ── Weekly goals ─────────────────────────────────────────────────────────────

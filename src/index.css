@@ -187,3 +187,30 @@ html[data-hidden="true"] .bg-anim {
     animation: none !important;
   }
 }
+
+/* ── Steps popover (laptop) and bottom sheet (phone), see sections/dailies/StepsControl.tsx ── */
+.popover-in {
+  animation: popover-in 140ms ease-out;
+}
+@keyframes popover-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.98);
+  }
+}
+.sheet-in[open] {
+  animation: sheet-up 240ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.sheet-in[open]::backdrop {
+  animation: fade-in 240ms ease-out;
+}
+@keyframes sheet-up {
+  from {
+    transform: translateY(100%);
+  }
+}
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}

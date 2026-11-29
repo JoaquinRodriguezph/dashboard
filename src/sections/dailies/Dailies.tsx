@@ -20,14 +20,17 @@ import {
   deleteDaily,
   getDailies,
   getDailyChecks,
+  getStepChecks,
   history,
   onDataChange,
   setDailyChecked,
   setDailyOrder,
+  setStepChecked,
   updateDaily,
 } from '../../storage'
-import type { Daily, DayRecord } from '../../types'
+import type { Daily, DailyStep, DayRecord } from '../../types'
 import { DailyRow } from './DailyRow'
+import { StepsEditor } from './StepsEditor'
 import { TierGroup } from './TierGroup'
 
 function dailyFields(daily?: Daily): TextField[] {
@@ -75,6 +78,7 @@ export function Dailies() {
   const today = useToday()
   const [dailies, setDailies] = useState<Daily[]>([])
   const [doneIds, setDoneIds] = useState<string[]>([])
+  const [stepChecks, setStepChecks] = useState<Record<string, string[]>>({}) // today's checked steps per daily
   const [loaded, setLoaded] = useState(false)
   const [managing, setManaging] = useState(false) // shows reorder/edit/delete buttons
   const [editingId, setEditingId] = useState<string | null>(null)
@@ -107,9 +111,10 @@ export function Dailies() {
   // (at midnight), which clears the checks. The list renders only after the
   // first load, so nothing animates just because data arrived.
   useEffect(() => {
-    Promise.all([getDailies(), getDailyChecks(today)]).then(([list, checks]) => {
+    Promise.all([getDailies(), getDailyChecks(today), getStepChecks(today)]).then(([list, checks, steps]) => {
       setDailies(list)
       setDoneIds(checks)
+      setStepChecks(steps)
       setLoaded(true)
     })
   }, [today])
@@ -124,6 +129,17 @@ export function Dailies() {
 
   const toggle = async (daily: Daily, checked: boolean) => {
     setDoneIds(await setDailyChecked(today, daily.id, checked))
+  }
+
+  /** Ticking a step. If it was the last one, storage ticks the daily too (and adds its points). */
+  const toggleStep = async (daily: Daily, stepId: string, checked: boolean) => {
+    const result = await setStepChecked(today, daily.id, stepId, checked)
+    setStepChecks(result.steps)
+    setDoneIds(result.doneIds)
+  }
+
+  const saveSteps = async (daily: Daily, steps: DailyStep[]) => {
+    setDailies(await updateDaily(daily.id, { steps: steps.length ? steps : undefined }))
   }
 
   const handleAdd = async (values: Record<string, string>) => {
@@ -155,6 +171,11 @@ export function Dailies() {
       return (
         <div className="px-1 py-1">
           <TextForm fields={dailyFields(daily)} submitLabel="Save" onSubmit={(v) => handleEdit(daily.id, v)} onCancel={() => setEditingId(null)} />
+          <StepsEditor
+            steps={daily.steps ?? []}
+            onChange={(steps) => saveSteps(daily, steps)}
+            showHardHint={tierOf(daily.points, settings.tiers) === 'hard'}
+          />
         </div>
       )
     }
@@ -176,6 +197,8 @@ export function Dailies() {
         inactive={!isToday}
         // In Edit mode, dailies that aren't every day show their schedule.
         scheduleText={managing && days.length < 7 ? scheduleLabel(days) : undefined}
+        checkedSteps={stepChecks[daily.id] ?? []}
+        onStepCheck={(stepId, checked) => toggleStep(daily, stepId, checked)}
       />
     )
   }

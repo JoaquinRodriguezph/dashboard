@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react'
 import { animated, useSpring } from '@react-spring/web'
 import { useSortable } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
@@ -8,6 +9,8 @@ import { PointsBadge } from '../../components/PointsBadge'
 import { StrikeText } from '../../components/StrikeText'
 import type { Tier } from '../../lib/tiers'
 import type { Daily } from '../../types'
+import { stepProgress } from './steps'
+import { StepsControl } from './StepsControl'
 
 export interface DailyRowProps {
   daily: Daily
@@ -27,6 +30,9 @@ export interface DailyRowProps {
   inactive?: boolean
   /** e.g. "Weekdays", shown as a small chip (in Edit mode). */
   scheduleText?: string
+  /** Today's checked step ids for this daily. */
+  checkedSteps: string[]
+  onStepCheck: (stepId: string, checked: boolean) => void
 }
 
 /**
@@ -48,6 +54,8 @@ export function DailyRow({
   canDrag,
   inactive,
   scheduleText,
+  checkedSteps,
+  onStepCheck,
 }: DailyRowProps) {
   const [{ glow }, glowApi] = useSpring(() => ({ glow: 0 }))
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({
@@ -55,12 +63,20 @@ export function DailyRow({
     disabled: !canDrag,
   })
 
-  const handleToggle = (checked: boolean) => {
-    if (checked) glowApi.start({ from: { glow: 1 }, to: { glow: 0 }, config: { duration: 400 } })
-    onToggle(checked)
-  }
+  // Glow whenever it becomes done: ticked by hand, or by finishing its last step.
+  // (Not on the first render, so loading the page doesn't flash every done row.)
+  const wasDone = useRef(done)
+  useEffect(() => {
+    if (done && !wasDone.current) glowApi.start({ from: { glow: 1 }, to: { glow: 0 }, config: { duration: 400 } })
+    wasDone.current = done
+  }, [done, glowApi])
 
-  const titleClass = `min-w-0 flex-1 truncate py-2.5 text-base sm:text-lg ${tier === 'hard' ? 'font-medium' : ''}`
+  const handleToggle = (checked: boolean) => onToggle(checked)
+
+  const hasSteps = !managing && !inactive && (daily.steps?.length ?? 0) > 0
+  const next = hasSteps && !done ? stepProgress(daily, checkedSteps).next : null
+
+  const titleClass = `block truncate text-base sm:text-lg ${tier === 'hard' ? 'font-medium' : ''}`
 
   return (
     <animated.div
@@ -95,15 +111,24 @@ export function DailyRow({
       )}
       {/* In Edit mode there's no ticking (and a phone needs the room for the edit buttons). */}
       {!managing && !inactive && <CheckButton checked={done} label={daily.title} onChange={handleToggle} />}
-      {daily.url ? (
-        <a href={daily.url} target="_blank" rel="noopener noreferrer" className={`${titleClass} rounded hover:underline`}>
-          <StrikeText struck={done}>{daily.title}</StrikeText>
-        </a>
-      ) : (
-        <span onClick={() => !inactive && handleToggle(!done)} className={`${titleClass} ${inactive ? '' : 'cursor-pointer'} select-none`}>
-          <StrikeText struck={done}>{daily.title}</StrikeText>
-        </span>
-      )}
+      <div className={`min-w-0 flex-1 ${next ? 'py-1.5' : 'py-2.5'}`}>
+        {daily.url ? (
+          <a href={daily.url} target="_blank" rel="noopener noreferrer" className={`${titleClass} rounded hover:underline`}>
+            <StrikeText struck={done}>{daily.title}</StrikeText>
+          </a>
+        ) : (
+          <span onClick={() => !inactive && handleToggle(!done)} className={`${titleClass} ${inactive ? '' : 'cursor-pointer'} select-none`}>
+            <StrikeText struck={done}>{daily.title}</StrikeText>
+          </span>
+        )}
+        {/* The one thing to do now, so a vague daily never stalls. */}
+        {next && (
+          <span className="block truncate text-xs text-muted">
+            Next: <span className="text-fg/80">{next.text}</span>
+          </span>
+        )}
+      </div>
+      {hasSteps && <StepsControl daily={daily} checkedIds={checkedSteps} dailyDone={done} onCheck={onStepCheck} />}
       {scheduleText && (
         <span className="hidden shrink-0 rounded-full border border-line px-1.5 py-0.5 text-[11px] leading-none text-muted sm:inline">
           {scheduleText}

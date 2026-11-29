@@ -117,6 +117,15 @@ export interface Daily {
    * Missing = every day (all dailies from before schedules existed).
    */
   scheduleDays?: number[]
+  /** Concrete steps that say exactly what to do (missing = none). */
+  steps?: DailyStep[]
+}
+
+/** One step of a daily, e.g. "Search 'AI engineer' on LinkedIn Jobs" with a link. */
+export interface DailyStep {
+  id: string
+  text: string
+  url?: string
 }
 
 /** One thing completed on a day, as it was AT THAT MOMENT (a snapshot). */
@@ -154,6 +163,8 @@ export interface DayRecord {
 export interface DailyChecks {
   date: DateKey
   doneIds: string[]
+  /** Checked steps per daily ({ dailyId: [stepId, …] }), for the same date: they reset with the dailies. */
+  steps?: Record<string, string[]>
 }
 
 /**

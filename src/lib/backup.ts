@@ -2,7 +2,7 @@ import { DEFAULT_BACKGROUND, DEFAULT_DOUBLE_EXPOSURE, DEFAULT_POINTS, DEFAULT_SE
 import { toDateKey } from './dates'
 import { normalizeSchedule } from './schedule'
 import { DEFAULT_TIERS, validTiers } from './tiers'
-import type { TierThresholds, BackgroundSettings, DateKey, DayItem, DayRecord, DoubleExposureSettings, ImportData, Photo, Settings, Todo } from '../types'
+import type { DailyStep, TierThresholds, BackgroundSettings, DateKey, DayItem, DayRecord, DoubleExposureSettings, ImportData, Photo, Settings, Todo } from '../types'
 
 // A backup file looks like:
 //   { "app": "personal-dashboard", "version": 2, "exportedAt": "...",
@@ -17,10 +17,11 @@ import type { TierThresholds, BackgroundSettings, DateKey, DayItem, DayRecord, D
 //      (missing points → 10; a file without history keeps your current history)
 //   5: adds settings.tiers, weekday schedules on dailies, settings.targetMode/targetPercent
 //      (all optional: missing = defaults, i.e. every day and a fixed target)
+//   6: adds "steps" on dailies and dailyChecks.steps (today's checked steps); both optional
 // Older versions are still accepted; missing fields get their defaults.
 
 const APP_ID = 'personal-dashboard'
-const VERSION = 5
+const VERSION = 6
 const MAX_FILE_BYTES = 100 * 1024 * 1024 // photos make backups big
 
 /** How a photo is written in the JSON file: the JPEG as a base64 "data URL". */
@@ -149,6 +150,27 @@ function scheduleDays(o: Obj, where: string): number[] | undefined {
   return normalizeSchedule(v as number[])
 }
 
+/** A daily's steps: missing = none; otherwise a list of { id, text, url? }. */
+function steps(o: Obj, where: string): DailyStep[] | undefined {
+  const v = o.steps
+  if (v === undefined) return undefined
+  if (!Array.isArray(v)) fail(`${where}: "steps" should be a list`)
+  return v.map((s, i) => {
+    const w = `${where}, step ${i + 1}`
+    return isObj(s) ? { id: str(s, 'id', w), text: str(s, 'text', w), url: optStr(s, 'url', w) } : fail(`${w} is not an object`)
+  })
+}
+
+/** Today's checked steps ({ dailyId: [stepId, …] }). Anything malformed is dropped: it's only today's ticks. */
+function stepChecks(raw: unknown): Record<string, string[]> {
+  if (!isObj(raw)) return {}
+  const out: Record<string, string[]> = {}
+  for (const [id, ids] of Object.entries(raw)) {
+    if (Array.isArray(ids) && ids.every((x) => typeof x === 'string')) out[id] = ids as string[]
+  }
+  return out
+}
+
 /** Tier thresholds: used if they make sense (see validTiers), otherwise the defaults. */
 function validateTiers(raw: unknown): TierThresholds {
   const t = isObj(raw) ? { mediumFrom: raw.mediumFrom, hardFrom: raw.hardFrom } : {}
@@ -183,8 +205,9 @@ function validateData(d: Obj): ImportData {
       url: optStr(v, 'url', w),
       points: points(v, 'points', w),
       scheduleDays: scheduleDays(v, w),
+      steps: steps(v, w),
     })),
-    dailyChecks: { date: typeof c.date === 'string' ? c.date : '', doneIds },
+    dailyChecks: { date: typeof c.date === 'string' ? c.date : '', doneIds, steps: stepChecks(c.steps) },
     weeklyGoals: list(d, 'weeklyGoals', (v, w) => {
       const weekStart = str(v, 'weekStart', w)
       if (!/^\d{4}-\d{2}-\d{2}$/.test(weekStart)) fail(`${w}: "weekStart" should look like 2026-11-01`)
