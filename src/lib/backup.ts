@@ -20,10 +20,11 @@ import type { DailyStep, MotivationSettings, Progress, Redemption, Reward, TierT
 //   6: adds "steps" on dailies and dailyChecks.steps (today's checked steps); both optional
 //   7: adds "rewards", "redemptions", "progress", settings.motivation and bonus points on
 //      history items (all optional: a file without them keeps your current rewards)
+//   8: adds "category" on dailies (optional: missing = sorted by difficulty)
 // Older versions are still accepted; missing fields get their defaults.
 
 const APP_ID = 'personal-dashboard'
-const VERSION = 7
+const VERSION = 8
 const MAX_FILE_BYTES = 100 * 1024 * 1024 // photos make backups big
 
 /** How a photo is written in the JSON file: the JPEG as a base64 "data URL". */
@@ -209,6 +210,7 @@ function validateData(d: Obj): ImportData {
       points: points(v, 'points', w),
       scheduleDays: scheduleDays(v, w),
       steps: steps(v, w),
+      category: optStr(v, 'category', w),
     })),
     dailyChecks: { date: typeof c.date === 'string' ? c.date : '', doneIds, steps: stepChecks(c.steps) },
     weeklyGoals: list(d, 'weeklyGoals', (v, w) => {

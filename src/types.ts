@@ -87,6 +87,8 @@ export type CollapsibleSection = 'todo' | 'ideas' | 'goals' | 'rewards'
 export interface DevicePrefs {
   /** true = collapsed. */
   collapsed: Record<CollapsibleSection, boolean>
+  /** Daily categories that are collapsed, by category id (missing = open). */
+  collapsedCategories?: Record<string, boolean>
   todoView: 'list' | 'calendar'
   /** The day the morning recap was last shown on this device. */
   recapShownOn?: DateKey
@@ -167,6 +169,8 @@ export interface Daily {
   scheduleDays?: number[]
   /** Concrete steps that say exactly what to do (missing = none). */
   steps?: DailyStep[]
+  /** Category id, e.g. "hygiene" (see lib/categories.ts). Missing = sorted into the difficulty tiers. */
+  category?: string
 }
 
 /** One step of a daily, e.g. "Search 'AI engineer' on LinkedIn Jobs" with a link. */

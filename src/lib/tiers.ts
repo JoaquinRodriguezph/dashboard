@@ -49,16 +49,16 @@ export function groupByTier(dailies: Daily[], t: TierThresholds): { tier: Tier; 
 /**
  * Moves a daily one place up/down among dailies with the same points, or to
  * the spot where another one was dropped, and returns the full new stored order.
- * Only same-points dailies can swap: a different-points neighbour would just be
+ * Only same-points dailies in the same group can swap: a different-points neighbour would just be
  * sorted back by points.
  */
 export function reorderSamePoints(dailies: Daily[], movedId: string, targetId: string): Daily[] {
   const moved = dailies.find((d) => d.id === movedId)
   const target = dailies.find((d) => d.id === targetId)
-  if (!moved || !target || moved.points !== target.points || movedId === targetId) return dailies
+  if (!moved || !target || moved.points !== target.points || moved.category !== target.category || movedId === targetId) return dailies
   // The slots (indexes in the stored list) these same-points dailies occupy stay
   // the same; only which daily sits in which slot changes.
-  const peers = dailies.filter((d) => d.points === moved.points)
+  const peers = dailies.filter((d) => d.points === moved.points && d.category === moved.category)
   const slots = peers.map((p) => dailies.indexOf(p))
   const order = peers.filter((p) => p.id !== movedId)
   order.splice(peers.findIndex((p) => p.id === targetId), 0, moved)

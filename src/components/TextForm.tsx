@@ -13,8 +13,11 @@ export interface TextField {
    * "date" shows a date picker with quick chips; the value is "YYYY-MM-DD" or "".
    * "number" shows a small number box (e.g. points); the value is still a string.
    * "weekdays" shows the schedule picker; the value is day numbers, e.g. "12345".
+   * "choice" shows a row of options to pick one from (see `options`).
    */
-  type?: 'text' | 'url' | 'date' | 'number' | 'weekdays'
+  type?: 'text' | 'url' | 'date' | 'number' | 'weekdays' | 'choice'
+  /** The options of a "choice" field. */
+  options?: { value: string; label: string }[]
   /** Text after a number box, e.g. "pts". */
   suffix?: string
   /** Largest number allowed in a "number" box (default 999). */
@@ -79,6 +82,24 @@ export function TextForm({ fields, submitLabel, onSubmit, onCancel, clearOnSubmi
             />
           ) : f.type === 'weekdays' ? (
             <ScheduleField value={values[f.name]} onChange={(value) => setValues((v) => ({ ...v, [f.name]: value }))} />
+          ) : f.type === 'choice' ? (
+            <div role="radiogroup" aria-label={f.placeholder} className="flex flex-wrap items-center gap-1.5 px-1 text-sm">
+              <span className="text-muted">{f.placeholder}</span>
+              {f.options?.map((o) => (
+                <button
+                  key={o.value}
+                  type="button"
+                  role="radio"
+                  aria-checked={values[f.name] === o.value}
+                  onClick={() => setValues((v) => ({ ...v, [f.name]: o.value }))}
+                  className={`min-h-9 rounded-full border px-3 text-sm transition-colors motion-reduce:transition-none ${
+                    values[f.name] === o.value ? 'border-accent bg-accent text-accent-fg' : 'border-line text-muted hover:bg-surface-hover hover:text-fg'
+                  }`}
+                >
+                  {o.label}
+                </button>
+              ))}
+            </div>
           ) : f.type === 'number' ? (
             // A small number box with a unit after it, e.g. [ 10 ] pts
             <label className="flex items-center gap-2 px-1 text-sm text-muted">

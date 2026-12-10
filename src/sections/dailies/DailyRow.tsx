@@ -7,14 +7,14 @@ import { CheckButton } from '../../components/CheckButton'
 import { IconButton } from '../../components/IconButton'
 import { PointsBadge } from '../../components/PointsBadge'
 import { StrikeText } from '../../components/StrikeText'
-import type { Tier } from '../../lib/tiers'
 import type { Daily } from '../../types'
 import { stepProgress } from './steps'
 import { StepsControl } from './StepsControl'
 
 export interface DailyRowProps {
   daily: Daily
-  tier: Tier
+  /** In the Hard tier: stands out with a warm bar and a bolder title. */
+  hard: boolean
   done: boolean
   onToggle: (checked: boolean) => void
   managing: boolean
@@ -42,7 +42,7 @@ export interface DailyRowProps {
  */
 export function DailyRow({
   daily,
-  tier,
+  hard,
   done,
   onToggle,
   managing,
@@ -76,7 +76,7 @@ export function DailyRow({
   const hasSteps = !managing && !inactive && (daily.steps?.length ?? 0) > 0
   const next = hasSteps && !done ? stepProgress(daily, checkedSteps).next : null
 
-  const titleClass = `block truncate text-base sm:text-lg ${tier === 'hard' ? 'font-medium' : ''}`
+  const titleClass = `block truncate text-base sm:text-lg ${hard ? 'font-medium' : ''}`
 
   return (
     <animated.div
@@ -89,7 +89,7 @@ export function DailyRow({
         transition,
       }}
       className={`flex items-center gap-1 rounded-xl border-l-[3px] px-1 transition-colors hover:bg-surface-hover/70 active:bg-surface-hover ${
-        tier === 'hard' ? 'border-hard bg-hard/6' : 'border-transparent'
+        hard ? 'border-hard bg-hard/6' : 'border-transparent'
       } ${isDragging ? 'relative z-10 bg-surface shadow-lg ring-1 ring-accent/40' : ''} ${inactive ? 'opacity-60' : ''}`}
     >
       {canDrag ? (

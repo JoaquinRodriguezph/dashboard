@@ -33,6 +33,8 @@
   --affirmation: oklch(0.42 0.09 350);
   /* Hard dailies: a warm burnt orange, dark enough for small text on white glass. */
   --hard: oklch(0.5 0.14 50);
+  /* The Hygiene category: water blue. */
+  --hygiene: oklch(0.5 0.13 245);
   /* Neutral layer over the photo background: pure white, no colour cast. */
   --scrim: rgb(255 255 255 / 0.58);
   --scrim-strong: rgb(255 255 255 / 0.8); /* behind the greeting at the top */
@@ -54,6 +56,7 @@
   --affirmation: oklch(0.85 0.07 350);
   /* Hard dailies: a warm amber that reads well on dark glass. */
   --hard: oklch(0.8 0.13 65);
+  --hygiene: oklch(0.8 0.1 240);
   /* Pure black in dark mode. */
   --scrim: rgb(0 0 0 / 0.58);
   --scrim-strong: rgb(0 0 0 / 0.8);
@@ -68,6 +71,7 @@
 @theme inline {
   --color-affirmation: var(--affirmation);
   --color-hard: var(--hard);
+  --color-hygiene: var(--hygiene);
   --color-bg: var(--bg);
   --color-surface: var(--surface);
   --color-surface-hover: var(--surface-hover);

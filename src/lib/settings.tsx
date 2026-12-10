@@ -78,6 +78,16 @@ export function useTodoView(): [view: DevicePrefs['todoView'], setView: (v: Devi
   return [devicePrefs.todoView, setView]
 }
 
+/** Like useCollapsible, for a category of dailies. Open unless you closed it. */
+export function useCategoryOpen(): [isOpen: (categoryId: string) => boolean, toggle: (categoryId: string) => void] {
+  const { devicePrefs, updateDevicePrefs } = useSettings()
+  const toggle = useCallback(
+    (id: string) => updateDevicePrefs((p) => ({ ...p, collapsedCategories: { ...p.collapsedCategories, [id]: !p.collapsedCategories?.[id] } })),
+    [updateDevicePrefs],
+  )
+  return [(id) => !devicePrefs.collapsedCategories?.[id], toggle]
+}
+
 /** Whether a section is open on this device, and a function to open/close it. Remembered per device. */
 export function useCollapsible(section: CollapsibleSection): [open: boolean, toggle: () => void] {
   const { devicePrefs, updateDevicePrefs } = useSettings()

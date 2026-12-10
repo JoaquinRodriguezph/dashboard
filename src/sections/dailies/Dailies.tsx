@@ -10,9 +10,10 @@ import { ProgressRing } from '../../components/ProgressRing'
 import { TextForm, type TextField } from '../../components/TextForm'
 import { tickFeedback } from '../../lib/feedback'
 import { parsePoints } from '../../lib/score'
-import { useSettings } from '../../lib/settings'
+import { useCategoryOpen, useSettings } from '../../lib/settings'
 import { EVERY_DAY, isScheduledOn, normalizeSchedule, scheduleLabel, scheduleOf, targetFor } from '../../lib/schedule'
-import { groupByTier, reorderSamePoints, tierOf } from '../../lib/tiers'
+import { CATEGORIES, categoryOf, groupByCategory, withoutCategory } from '../../lib/categories'
+import { groupByTier, reorderSamePoints, tierOf, tierRange } from '../../lib/tiers'
 import { useToday } from '../../lib/useToday'
 import { normalizeUrl } from '../../lib/url'
 import {
@@ -33,7 +34,7 @@ import type { Daily, DailyStep, DayRecord } from '../../types'
 import { DailyRow } from './DailyRow'
 import { MotivationLine } from './MotivationLine'
 import { StepsEditor } from './StepsEditor'
-import { TierGroup } from './TierGroup'
+import { DailyGroup, TIER_LOOK } from './DailyGroup'
 
 function dailyFields(daily?: Daily): TextField[] {
   return [
@@ -47,6 +48,13 @@ function dailyFields(daily?: Daily): TextField[] {
     },
     pointsField(daily?.points),
     {
+      name: 'category',
+      placeholder: 'Category',
+      type: 'choice',
+      initial: (daily && categoryOf(daily)?.id) ?? '',
+      options: [{ value: '', label: 'By difficulty' }, ...CATEGORIES.map((c) => ({ value: c.id, label: c.label }))],
+    },
+    {
       name: 'schedule',
       placeholder: 'Schedule',
       type: 'weekdays',
@@ -57,10 +65,11 @@ function dailyFields(daily?: Daily): TextField[] {
 }
 
 /** Form values → what storage saves (points as a number, schedule as days or none). */
-const toDailyInput = ({ title, url, points, schedule }: Record<string, string>) => ({
+const toDailyInput = ({ title, url, points, category, schedule }: Record<string, string>) => ({
   title,
   url: normalizeUrl(url),
   points: parsePoints(points) ?? DEFAULT_POINTS,
+  category: category || undefined,
   scheduleDays: normalizeSchedule(valueToDays(schedule)),
 })
 
@@ -73,8 +82,9 @@ function progressLabel(done: number, total: number, score: number, target: numbe
 
 /**
  * The Dailies card: today's score ring, and the dailies grouped by difficulty
- * (Hard → Medium → Easy, see lib/tiers.ts). This file owns the data and the
- * actions; TierGroup draws a tier and DailyRow draws one daily.
+ * (Hard → Medium → Easy, see lib/tiers.ts), then any categories such as Hygiene
+ * (see lib/categories.ts). This file owns the data and the actions; DailyGroup
+ * draws a tier or a category, and DailyRow draws one daily.
  */
 export function Dailies() {
   const today = useToday()
@@ -87,6 +97,7 @@ export function Dailies() {
   const [adding, setAdding] = useState(false)
   const [celebrate, setCelebrate] = useState(0) // bump to fire the "target reached" burst
   const { settings } = useSettings()
+  const [categoryIsOpen, toggleCategory] = useCategoryOpen()
 
   // Today's score lives in today's history record. It changes when a daily is
   // ticked here, but also when a To-Do task is completed elsewhere, so reload
@@ -129,9 +140,12 @@ export function Dailies() {
   // The same calculation storage uses for today's record, so the ring always agrees.
   const target = targetFor(settings, dailies, today)
 
+  /** In the Hard tier. Dailies in a category aren't in any tier. */
+  const isHard = (d: Daily) => !categoryOf(d) && tierOf(d.points, settings.tiers) === 'hard'
+
   /** Flying points, bonus, buzz… for a daily that just became done (see lib/feedback.ts). */
   const feedback = (daily: Daily) =>
-    void tickFeedback('daily', daily.id, document.querySelector(`[data-daily-id="${daily.id}"] [role=checkbox]`), tierOf(daily.points, settings.tiers) === 'hard')
+    void tickFeedback('daily', daily.id, document.querySelector(`[data-daily-id="${daily.id}"] [role=checkbox]`), isHard(daily))
 
   const toggle = async (daily: Daily, checked: boolean) => {
     setDoneIds(await setDailyChecked(today, daily.id, checked))
@@ -182,7 +196,7 @@ export function Dailies() {
           <StepsEditor
             steps={daily.steps ?? []}
             onChange={(steps) => saveSteps(daily, steps)}
-            showHardHint={tierOf(daily.points, settings.tiers) === 'hard'}
+            showHardHint={isHard(daily)}
           />
         </div>
       )
@@ -192,7 +206,7 @@ export function Dailies() {
     return (
       <DailyRow
         daily={daily}
-        tier={tierOf(daily.points, settings.tiers)}
+        hard={isHard(daily)}
         done={doneIds.includes(daily.id)}
         onToggle={(checked) => toggle(daily, checked)}
         managing={managing}
@@ -250,12 +264,27 @@ export function Dailies() {
         <p className="py-2 text-sm text-muted">No daily tasks yet. Add the things you want to do every day.</p>
       )}
 
-      {groupByTier(scheduled, settings.tiers).map((group) => (
-        <TierGroup
+      {groupByTier(withoutCategory(scheduled), settings.tiers).map((group) => (
+        <DailyGroup
           key={group.tier}
-          tier={group.tier}
-          thresholds={settings.tiers}
+          {...TIER_LOOK[group.tier]}
+          note={`${tierRange(group.tier, settings.tiers)} pts`}
           dailies={group.dailies}
+          onReorder={reorder}
+          renderRow={(daily, peers) => renderRow(daily, peers, true)}
+        />
+      ))}
+
+      {groupByCategory(scheduled).map(({ category, dailies: list }) => (
+        <DailyGroup
+          key={category.id}
+          label={category.label}
+          icon={category.icon}
+          className={category.className}
+          note={`${list.filter((d) => doneIds.includes(d.id)).length}/${list.length}`}
+          // While editing it's always open: otherwise an edit form could be hidden inside.
+          collapse={managing ? undefined : { open: categoryIsOpen(category.id), onToggle: () => toggleCategory(category.id) }}
+          dailies={list}
           onReorder={reorder}
           renderRow={(daily, peers) => renderRow(daily, peers, true)}
         />
