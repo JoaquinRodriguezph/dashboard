@@ -2,6 +2,7 @@ import { DEFAULT_BACKGROUND, DEFAULT_DOUBLE_EXPOSURE, DEFAULT_MOTIVATION, DEFAUL
 import { toDateKey } from './dates'
 import { normalizeSchedule } from './schedule'
 import { DEFAULT_TIERS, validTiers } from './tiers'
+import { guessCompletedOn } from './todos'
 import type { DailyStep, MotivationSettings, Progress, Redemption, Reward, TierThresholds, BackgroundSettings, DateKey, DayItem, DayRecord, DoubleExposureSettings, ImportData, Photo, Settings, Todo } from '../types'
 
 // A backup file looks like:
@@ -21,10 +22,12 @@ import type { DailyStep, MotivationSettings, Progress, Redemption, Reward, TierT
 //   7: adds "rewards", "redemptions", "progress", settings.motivation and bonus points on
 //      history items (all optional: a file without them keeps your current rewards)
 //   8: adds "category" on dailies (optional: missing = sorted by difficulty)
+//   9: adds "completedOn" on tasks (missing = worked out from completedAt);
+//      settings.hideCompletedTodos is gone (ignored)
 // Older versions are still accepted; missing fields get their defaults.
 
 const APP_ID = 'personal-dashboard'
-const VERSION = 8
+const VERSION = 9
 const MAX_FILE_BYTES = 100 * 1024 * 1024 // photos make backups big
 
 /** How a photo is written in the JSON file: the JPEG as a base64 "data URL". */
@@ -188,7 +191,6 @@ function validateData(d: Obj): ImportData {
     name: typeof s.name === 'string' ? s.name : DEFAULT_SETTINGS.name,
     theme,
     hideCompletedGoals: typeof s.hideCompletedGoals === 'boolean' ? s.hideCompletedGoals : DEFAULT_SETTINGS.hideCompletedGoals,
-    hideCompletedTodos: typeof s.hideCompletedTodos === 'boolean' ? s.hideCompletedTodos : DEFAULT_SETTINGS.hideCompletedTodos,
     dailyTarget: points(s, 'dailyTarget', 'settings', DEFAULT_SETTINGS.dailyTarget), // absent before v4 → default
     tiers: validateTiers(s.tiers), // absent before v5 → default
     motivation: validateMotivation(s.motivation), // absent before v7 → defaults
@@ -320,7 +322,7 @@ function validateHistory(raw: unknown): Record<DateKey, DayRecord> {
 function validateTodo(v: Obj, w: string): Todo {
   const dueDate = optStr(v, 'dueDate', w)
   if (dueDate !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(dueDate)) fail(`${w}: "dueDate" should look like 2026-11-07`)
-  return {
+  const todo: Todo = {
     id: str(v, 'id', w),
     text: str(v, 'text', w),
     dueDate,
@@ -329,6 +331,8 @@ function validateTodo(v: Obj, w: string): Todo {
     completedAt: optStr(v, 'completedAt', w),
     points: points(v, 'points', w),
   }
+  if (todo.completed) todo.completedOn = v.completedOn === undefined ? guessCompletedOn(todo) : dateKey(v.completedOn, `${w}: "completedOn"`)
+  return todo
 }
 
 /** Turns each saved photo back into a Blob and checks the browser can actually decode it. */

@@ -9,7 +9,6 @@ export interface Settings {
   name: string
   theme: ThemePreference
   hideCompletedGoals: boolean
-  hideCompletedTodos: boolean
   /** Points needed for a "good day" (used when targetMode is "fixed"). */
   dailyTarget: number
   /**
@@ -89,7 +88,7 @@ export interface DevicePrefs {
   collapsed: Record<CollapsibleSection, boolean>
   /** Daily categories that are collapsed, by category id (missing = open). */
   collapsedCategories?: Record<string, boolean>
-  todoView: 'list' | 'calendar'
+  todoView: 'list' | 'calendar' | 'completed'
   /** The day the morning recap was last shown on this device. */
   recapShownOn?: DateKey
 }
@@ -114,6 +113,8 @@ export interface Todo {
   completed: boolean
   createdAt: string
   completedAt?: string
+  /** The local date it was completed on (set whenever `completed` is true). */
+  completedOn?: DateKey
   /** What completing it is worth (whole number, 0–999). */
   points: number
 }

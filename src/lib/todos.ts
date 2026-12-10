@@ -58,6 +58,40 @@ export function sortTodos(todos: Todo[], today: DateKey): Todo[] {
   return [...open, ...done]
 }
 
+/** For tasks completed before `completedOn` was saved: the local date of completedAt (or, failing that, createdAt). */
+export function guessCompletedOn(t: Pick<Todo, 'completedAt' | 'createdAt'>): DateKey {
+  for (const iso of [t.completedAt, t.createdAt]) {
+    const date = new Date(iso ?? NaN)
+    if (!Number.isNaN(date.getTime())) return toDateKey(date)
+  }
+  return toDateKey(new Date())
+}
+
+/** "Today", "Yesterday", "Mon, Dec 8" (with the year if it isn't this year). */
+export function dayHeading(date: DateKey, today: DateKey): string {
+  if (daysBetween(date, today) === 1) return 'Yesterday'
+  return dueLabel(date, today, true)
+}
+
+/** Completed tasks grouped by the day they were completed, newest first, at most `limit` tasks. */
+export function groupByCompletion(done: Todo[], limit = Infinity): { date: DateKey; todos: Todo[] }[] {
+  const sorted = [...done].sort(
+    (a, b) => (b.completedOn ?? '').localeCompare(a.completedOn ?? '') || (b.completedAt ?? '').localeCompare(a.completedAt ?? ''),
+  )
+  const groups = new Map<DateKey, Todo[]>()
+  for (const t of sorted.slice(0, limit)) {
+    const date = t.completedOn ?? guessCompletedOn(t)
+    groups.set(date, [...(groups.get(date) ?? []), t])
+  }
+  return [...groups].map(([date, todos]) => ({ date, todos }))
+}
+
+/** For a completed task: its due date as text, and how many days late it was (0 or less = on time). null = no due date. */
+export function timeliness(t: Todo, today: DateKey): { due: string; daysLate: number } | null {
+  if (!t.dueDate || !t.completedOn) return null
+  return { due: dueLabel(t.dueDate, today, true), daysLate: daysBetween(t.dueDate, t.completedOn) }
+}
+
 /** Quick-pick dates for the date field. */
 export function quickDates(today: DateKey): { label: string; value: DateKey }[] {
   const t = fromDateKey(today)

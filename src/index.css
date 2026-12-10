@@ -35,6 +35,8 @@
   --hard: oklch(0.5 0.14 50);
   /* The Hygiene category: water blue. */
   --hygiene: oklch(0.5 0.13 245);
+  /* Completed tasks: green, clearly different from the teal accent. */
+  --done: oklch(0.52 0.15 145);
   /* Neutral layer over the photo background: pure white, no colour cast. */
   --scrim: rgb(255 255 255 / 0.58);
   --scrim-strong: rgb(255 255 255 / 0.8); /* behind the greeting at the top */
@@ -57,6 +59,7 @@
   /* Hard dailies: a warm amber that reads well on dark glass. */
   --hard: oklch(0.8 0.13 65);
   --hygiene: oklch(0.8 0.1 240);
+  --done: oklch(0.78 0.18 145);
   /* Pure black in dark mode. */
   --scrim: rgb(0 0 0 / 0.58);
   --scrim-strong: rgb(0 0 0 / 0.8);
@@ -71,6 +74,7 @@
 @theme inline {
   --color-affirmation: var(--affirmation);
   --color-hard: var(--hard);
+  --color-done: var(--done);
   --color-hygiene: var(--hygiene);
   --color-bg: var(--bg);
   --color-surface: var(--surface);

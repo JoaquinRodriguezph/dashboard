@@ -43,24 +43,27 @@ export function monthLabel({ year, month }: MonthRef): string {
 }
 
 export interface DayInfo {
+  /** Unfinished tasks DUE that day. */
   open: number
+  /** Tasks COMPLETED that day, whenever they were due. */
   done: number
   /** The day is in the past and still has unfinished tasks. */
   overdue: boolean
 }
 
-/** Counts tasks per due date. Tasks without a date aren't on the calendar. */
+/** Per day: unfinished tasks due then, and tasks completed then. */
 export function tasksByDay(todos: Todo[], today: DateKey): Map<DateKey, DayInfo> {
   const days = new Map<DateKey, DayInfo>()
   for (const t of todos) {
-    if (!t.dueDate) continue
-    const info = days.get(t.dueDate) ?? { open: 0, done: 0, overdue: false }
+    const date = t.completed ? t.completedOn : t.dueDate
+    if (!date) continue
+    const info = days.get(date) ?? { open: 0, done: 0, overdue: false }
     if (t.completed) info.done++
     else {
       info.open++
-      if (daysBetween(today, t.dueDate) < 0) info.overdue = true
+      if (daysBetween(today, date) < 0) info.overdue = true
     }
-    days.set(t.dueDate, info)
+    days.set(date, info)
   }
   return days
 }

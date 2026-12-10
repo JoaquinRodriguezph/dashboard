@@ -7,6 +7,7 @@ import { useReducedMotion } from './lib/useReducedMotion'
 import { useSettings } from './lib/settings'
 import { useTheme } from './lib/useTheme'
 import { FeedbackLayer } from './components/FeedbackLayer'
+import { UndoToast } from './components/UndoToast'
 import { Header } from './sections/Header'
 import { MorningRecap } from './sections/MorningRecap'
 import { ROWS, SECTIONS } from './sections'
@@ -71,6 +72,7 @@ export default function App() {
       </div>
 
       <FeedbackLayer />
+      <UndoToast />
 
       {settingsLoaded && (
         <Suspense fallback={null}>

@@ -1,32 +1,39 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { animated, useSpring } from '@react-spring/web'
-import { Eye, EyeOff, Plus } from 'lucide-react'
+import { Plus } from 'lucide-react'
 import { buttonClass } from '../../components/buttonStyles'
 import { CollapsibleCard } from '../../components/CollapsibleCard'
-import { IconButton } from '../../components/IconButton'
 import { Tabs } from '../../components/Tabs'
 import { TextForm } from '../../components/TextForm'
-import { useCollapsible, useSettings, useTodoView } from '../../lib/settings'
+import { useCollapsible, useTodoView } from '../../lib/settings'
 import { tickFeedback } from '../../lib/feedback'
-import { dueStatus, sortTodos } from '../../lib/todos'
+import { dayHeading, dueStatus, sortTodos } from '../../lib/todos'
+import { showUndo } from '../../lib/undo'
+import { useReducedMotion } from '../../lib/useReducedMotion'
 import { useToday } from '../../lib/useToday'
 import {
   addTodo,
-  clearCompletedTodos,
+  completeTodo,
   deleteTodo,
   getTodos,
   onDataChange,
-  setTodoCompleted,
+  restoreTodo,
+  restoreWarning,
   updateTodo,
 } from '../../storage'
 import type { DateKey, Todo as TodoItem } from '../../types'
+import { CompletedView } from './CompletedView'
 import { TodoCalendar } from './TodoCalendar'
 import { TodoTaskList, todoFields, toTodoInput, type TodoActions } from './TodoTaskList'
 
 const VIEWS = [
   { id: 'list' as const, label: 'List' },
   { id: 'calendar' as const, label: 'Calendar' },
+  { id: 'completed' as const, label: 'Completed' },
 ]
+
+/** How long a finished task stays, ticked and struck through, before it slides away. */
+const LEAVE_MS = 450
 
 /** The header line: what matters today first, e.g. "2 due today · 1 overdue". */
 function todoSummary(open: number, dueToday: number, overdue: number): ReactNode {
@@ -43,19 +50,23 @@ function todoSummary(open: number, dueToday: number, overdue: number): ReactNode
 
 /**
  * The To-Do card. It owns the task data and the actions (check, edit, delete,
- * add), and hands them to whichever view is showing: the list or the calendar.
- * Both views read the same `todos`, so a change in one shows up in the other.
+ * add), and hands them to whichever view is showing: the list, the calendar or
+ * the completed tasks. All of them read the same `todos`, so a change in one shows up in the other.
  */
 export function Todo() {
   const [open, toggle] = useCollapsible('todo')
   const [view, setView] = useTodoView()
   const today = useToday()
-  const { settings, updateSettings } = useSettings()
-  const hideCompleted = settings.hideCompletedTodos
+  const reducedMotion = useReducedMotion()
 
   const [todos, setTodos] = useState<TodoItem[]>([])
   const [loaded, setLoaded] = useState(false)
   const [adding, setAdding] = useState(false)
+  // Tasks completed a moment ago: already saved as done, but still on screen
+  // while the tick and the strike-through play.
+  const [leaving, setLeaving] = useState<Set<string>>(new Set())
+  const timers = useRef<number[]>([])
+  useEffect(() => () => timers.current.forEach((t) => window.clearTimeout(t)), [])
 
   useEffect(() => {
     const load = () =>
@@ -68,30 +79,52 @@ export function Todo() {
     return onDataChange((key) => key === 'todos' && void load())
   }, [])
 
-  const completedCount = todos.filter((t) => t.completed).length
-  const openCount = todos.length - completedCount
+  const openCount = todos.filter((t) => !t.completed).length
   const overdueCount = todos.filter((t) => !t.completed && dueStatus(t.dueDate, today) === 'overdue').length
   const dueTodayCount = todos.filter((t) => !t.completed && dueStatus(t.dueDate, today) === 'today').length
 
-  // The same actions for both views.
+  const doneLeaving = (id: string) =>
+    setLeaving((s) => {
+      const next = new Set(s)
+      next.delete(id)
+      return next
+    })
+
+  /** Makes a completed task active again. Asks first if that would cost an earlier day its target. */
+  const restore = async (t: TodoItem) => {
+    const w = await restoreWarning(t.id)
+    if (
+      w &&
+      !window.confirm(
+        `Restoring this takes its points off ${dayHeading(w.date, today)}, which drops below its target (${w.before} → ${w.after} of ${w.target} pts). It could break your streak.\n\nRestore it anyway?`,
+      )
+    )
+      return
+    doneLeaving(t.id)
+    setTodos(await restoreTodo(t.id))
+  }
+
+  // The same actions for every view.
   const actions: TodoActions = {
     onToggle: async (t, completed) => {
+      if (!completed) return restore(t) // unticked again while it was still sliding away
       const origin = document.activeElement // the checkbox that was just clicked
-      setTodos(await setTodoCompleted(t.id, completed))
-      if (completed) void tickFeedback('todo', t.id, origin)
+      if (!reducedMotion) {
+        setLeaving((s) => new Set(s).add(t.id))
+        timers.current.push(window.setTimeout(() => doneLeaving(t.id), LEAVE_MS))
+      }
+      setTodos(await completeTodo(t.id))
+      void tickFeedback('todo', t.id, origin)
+      showUndo(`Completed “${t.text}”`, () => void restoreTodo(t.id).then(setTodos))
     },
     onUpdate: async (t, input) => setTodos(await updateTodo(t.id, input)),
     onDelete: async (t) => {
-      if (!window.confirm(`Delete "${t.text}"?`)) return
+      const question = t.completed ? `Delete "${t.text}" permanently? (You keep the points it earned.)` : `Delete "${t.text}"?`
+      if (!window.confirm(question)) return
       setTodos(await deleteTodo(t.id))
     },
   }
   const add = async (input: { text: string; dueDate?: DateKey; points: number }) => setTodos(await addTodo(input))
-
-  const handleClearCompleted = async () => {
-    if (!window.confirm(`Permanently delete ${completedCount} completed task${completedCount === 1 ? '' : 's'}?`)) return
-    setTodos(await clearCompletedTodos())
-  }
 
   // The view fades in slightly when you switch (like the Goals tabs).
   const [panelStyle, panelApi] = useSpring(() => ({ opacity: 1, y: 0 }))
@@ -104,8 +137,13 @@ export function Todo() {
 
   if (!loaded) return null
 
-  const sorted = sortTodos(todos, today)
-  const visible = hideCompleted ? sorted.filter((t) => !t.completed) : sorted
+  // Active tasks, plus the ones sliding away. Those are sorted as if still open,
+  // so a task doesn't jump to another place in the list before it leaves.
+  const byId = new Map(todos.map((t) => [t.id, t]))
+  const visible = sortTodos(
+    todos.filter((t) => !t.completed || leaving.has(t.id)).map((t) => ({ ...t, completed: false })),
+    today,
+  ).map((t) => byId.get(t.id)!)
 
   return (
     <CollapsibleCard
@@ -113,34 +151,17 @@ export function Todo() {
       open={open}
       onToggle={toggle}
       summary={todoSummary(openCount, dueTodayCount, overdueCount)}
-      actions={
-        completedCount > 0 && (
-          <>
-            <IconButton
-              label={hideCompleted ? 'Show completed tasks' : 'Hide completed tasks'}
-              onClick={() => updateSettings({ hideCompletedTodos: !hideCompleted })}
-            >
-              {hideCompleted ? <EyeOff size={16} /> : <Eye size={16} />}
-            </IconButton>
-            <button type="button" onClick={handleClearCompleted} className={buttonClass('ghost')}>
-              Clear completed
-            </button>
-          </>
-        )
-      }
     >
       <Tabs tabs={VIEWS} active={view} onChange={switchView} label="To-Do view" />
 
       <animated.div role="tabpanel" style={panelStyle} className="mt-3">
-        {hideCompleted && completedCount > 0 && (
-          <p className="px-1 pb-1 text-xs text-muted">{completedCount} completed hidden</p>
-        )}
-
-        {view === 'calendar' ? (
-          <TodoCalendar todos={todos} today={today} hideCompleted={hideCompleted} onAdd={add} {...actions} />
+        {view === 'completed' ? (
+          <CompletedView todos={todos} today={today} onRestore={restore} onDelete={actions.onDelete} />
+        ) : view === 'calendar' ? (
+          <TodoCalendar todos={todos} active={visible} today={today} onAdd={add} onRestore={restore} {...actions} />
         ) : (
           <>
-            {todos.length === 0 && !adding && <p className="py-2 text-sm text-muted">Nothing to do. Add a task below.</p>}
+            {visible.length === 0 && !adding && <p className="py-2 text-sm text-muted">Nothing to do. Add a task below.</p>}
             <TodoTaskList items={visible} today={today} {...actions} />
             <div className="mt-2">
               {adding ? (

@@ -21,6 +21,7 @@ import { levelInfo } from './lib/levels'
 import { suggestTarget } from './lib/score'
 import { targetFor } from './lib/schedule'
 import { DEFAULT_TIERS } from './lib/tiers'
+import { guessCompletedOn } from './lib/todos'
 import type {
   BackgroundSettings,
   AllData,
@@ -117,7 +118,7 @@ const nowIso = () => new Date().toISOString()
 // once at startup (App waits for it before showing any section).
 
 const SCHEMA_KEY = 'dash.schemaVersion'
-const CURRENT_SCHEMA = 9
+const CURRENT_SCHEMA = 10
 
 const MIGRATIONS: Record<number, () => void> = {
   // v1 → v2: settings gained `doubleExposure`. Fill in its defaults.
@@ -182,6 +183,16 @@ const MIGRATIONS: Record<number, () => void> = {
     if (stored) write(KEYS.settings, mergeSettings(stored))
     const lifetime = Object.values(readHistory()).reduce((sum, r) => sum + r.score, 0)
     write(KEYS.progress, { levelCelebrated: levelInfo(lifetime).level } satisfies Progress)
+  },
+  // v9 → v10: completed tasks moved to the Completed view, grouped by a local
+  // date. Use the day whose score the task is in; if it's in none (from before
+  // history existed), work it out from when it was completed.
+  10: () => {
+    const dayOf = new Map<string, DateKey>()
+    for (const record of Object.values(readHistory())) for (const i of record.items) if (i.kind === 'todo') dayOf.set(i.id, record.date)
+    const todos = read<Todo[]>(KEYS.todos, [])
+    if (todos.length === 0) return
+    write(KEYS.todos, todos.map((t) => (t.completed ? { ...t, completedOn: dayOf.get(t.id) ?? guessCompletedOn(t) } : t)))
   },
 }
 
@@ -248,7 +259,6 @@ export const DEFAULT_SETTINGS: Settings = {
   name: '',
   theme: 'system',
   hideCompletedGoals: false,
-  hideCompletedTodos: false,
   dailyTarget: 50,
   targetMode: 'fixed',
   targetPercent: 70,
@@ -292,9 +302,10 @@ export async function saveSettings(settings: Settings): Promise<void> {
 // ── Score history ────────────────────────────────────────────────────────────
 // One DayRecord per day with activity, stored as { "2026-11-19": record, … }.
 // The record IS the day's score: ticking a daily or completing a task adds a
-// snapshot item to TODAY's record, unticking removes it. Only today's record is
-// ever written, so a past day can't change: there's nothing to "close" at
-// midnight, and it works the same whether the app stayed open or was closed.
+// snapshot item to TODAY's record, unticking removes it. Past days aren't
+// written, so there's nothing to "close" at midnight, and it works the same
+// whether the app stayed open or was closed. The one exception: restoring a task
+// you completed on an earlier day takes its points off that day.
 
 function readHistory(): Record<DateKey, DayRecord> {
   return read<Record<DateKey, DayRecord>>(KEYS.history, {})
@@ -328,14 +339,16 @@ function todoItem(t: Todo, at = nowIso()): DayItem {
 }
 
 /**
- * Changes one day's record (in practice always today's), then recalculates its
- * score and whether the target is reached, using the current target.
+ * Changes one day's record, then recalculates its score and whether the target
+ * is reached. Today uses the current target; a past day keeps its own.
  * `reachedAt` is set the first time the target is hit and never cleared, so the
  * celebration plays once per day even if you untick and tick again.
  */
 function updateDay(date: DateKey, change: (record: DayRecord) => DayRecord): void {
   const all = readHistory()
-  const target = currentTargetFor(date)
+  const past = date < toDateKey(new Date())
+  if (past && !all[date]) return
+  const target = past ? all[date].target : currentTargetFor(date)
   const before = all[date] ?? { date, items: [], score: 0, target, reached: false }
   const changed = change({ ...before, target })
   const score = changed.items.reduce((sum, item) => sum + item.points + (item.bonus ?? 0), 0)
@@ -692,32 +705,45 @@ export async function updateTodo(id: string, patch: { text?: string; dueDate?: D
   return todos
 }
 
-/**
- * Completing a task adds its points to the day you complete it (whatever its
- * due date). Un-completing removes them only if it was completed TODAY: earlier
- * days are final, so a task finished last week stays in last week's history.
- */
-export async function setTodoCompleted(id: string, completed: boolean): Promise<Todo[]> {
+/** Completes a task: it moves to the Completed view, and its points go to today (whatever its due date). */
+export async function completeTodo(id: string): Promise<Todo[]> {
   const before = (await getTodos()).find((t) => t.id === id)
+  if (!before || before.completed) return getTodos()
   const today = toDateKey(new Date())
-  const todos = (await getTodos()).map((t) =>
-    t.id === id ? { ...t, completed, completedAt: completed ? nowIso() : undefined } : t,
-  )
+  const todos = (await getTodos()).map((t) => (t.id === id ? { ...t, completed: true, completedAt: nowIso(), completedOn: today } : t))
   write(KEYS.todos, todos)
-  if (before && completed) addItem(today, todoItem(before))
-  if (before && !completed && before.completedAt && toDateKey(new Date(before.completedAt)) === today) removeItem(today, 'todo', id)
+  addItem(today, todoItem(before))
   return todos
 }
 
+/** Makes a completed task active again, and takes its points off the day it was completed. */
+export async function restoreTodo(id: string): Promise<Todo[]> {
+  const before = (await getTodos()).find((t) => t.id === id)
+  if (!before?.completed) return getTodos()
+  const todos = (await getTodos()).map((t) => (t.id === id ? { ...t, completed: false, completedAt: undefined, completedOn: undefined } : t))
+  write(KEYS.todos, todos)
+  if (before.completedOn) removeItem(before.completedOn, 'todo', id)
+  return todos
+}
+
+/**
+ * What restoring a task would do to an EARLIER day's score, if it would drop
+ * that day below its target (which can break a streak). null = nothing to warn about.
+ */
+export async function restoreWarning(id: string): Promise<{ date: DateKey; before: number; after: number; target: number } | null> {
+  const todo = (await getTodos()).find((t) => t.id === id)
+  const date = todo?.completedOn
+  if (!date || date === toDateKey(new Date())) return null
+  const record = readHistory()[date]
+  const item = record?.items.find((i) => i.kind === 'todo' && i.id === id)
+  if (!record?.reached || !item) return null
+  const after = record.score - item.points - (item.bonus ?? 0)
+  return after < record.target ? { date, before: record.score, after, target: record.target } : null
+}
+
+/** Deletes a task for good. Points it earned stay: the day's record is a snapshot. */
 export async function deleteTodo(id: string): Promise<Todo[]> {
   const todos = (await getTodos()).filter((t) => t.id !== id)
-  write(KEYS.todos, todos)
-  return todos
-}
-
-/** Permanently deletes every completed task. */
-export async function clearCompletedTodos(): Promise<Todo[]> {
-  const todos = (await getTodos()).filter((t) => !t.completed)
   write(KEYS.todos, todos)
   return todos
 }

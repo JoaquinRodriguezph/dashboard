@@ -8,17 +8,19 @@ import { TextForm } from '../../components/TextForm'
 import { addDaysKey, isInMonth, monthGrid, monthLabel, monthOf, shiftMonth, tasksByDay, type DayInfo, type MonthRef } from '../../lib/calendar'
 import { fromDateKey, toDateKey } from '../../lib/dates'
 import { parsePoints } from '../../lib/score'
-import { sortTodos } from '../../lib/todos'
 import { DEFAULT_POINTS } from '../../storage'
 import type { DateKey, Todo } from '../../types'
+import { CompletedRow } from './CompletedView'
 import { TodoTaskList, type TodoActions } from './TodoTaskList'
 
 const WEEKDAYS = ['S', 'M', 'T', 'W', 'T', 'F', 'S'] // weeks start on Sunday, like the weekly goal
 
 interface TodoCalendarProps extends TodoActions {
   todos: Todo[]
+  /** The tasks to list as "due", sorted: unfinished ones, plus any just completed that are sliding away. */
+  active: Todo[]
   today: DateKey
-  hideCompleted: boolean
+  onRestore: (todo: Todo) => void
   onAdd: (input: { text: string; dueDate?: DateKey; points: number }) => void
 }
 
@@ -30,7 +32,7 @@ function dayLabel(key: DateKey, today: DateKey, info: DayInfo | undefined): stri
   const parts = [longDate(key)]
   if (key === today) parts.push('today')
   if (info?.open) parts.push(`${info.open} open task${info.open === 1 ? '' : 's'}`)
-  if (info?.done) parts.push(`${info.done} done`)
+  if (info?.done) parts.push(`${info.done} completed`)
   if (info?.overdue) parts.push('overdue')
   return parts.join(', ')
 }
@@ -39,7 +41,7 @@ function dayLabel(key: DateKey, today: DateKey, info: DayInfo | undefined): stri
  * The To-Do month calendar. Same data as the list view (the To-Do card passes
  * the tasks and the actions in), so anything changed here shows up there too.
  */
-export function TodoCalendar({ todos, today, hideCompleted, onAdd, ...actions }: TodoCalendarProps) {
+export function TodoCalendar({ todos, active, today, onAdd, onRestore, ...actions }: TodoCalendarProps) {
   const [selected, setSelected] = useState<DateKey>(today)
   const [month, setMonth] = useState<MonthRef>(() => monthOf(today))
   const [adding, setAdding] = useState(false)
@@ -86,14 +88,9 @@ export function TodoCalendar({ todos, today, hideCompleted, onAdd, ...actions }:
     select(next)
   }
 
-  const dayItems = sortTodos(
-    todos.filter((t) => t.dueDate === selected && !(hideCompleted && t.completed)),
-    today,
-  )
-  const undated = sortTodos(
-    todos.filter((t) => !t.dueDate && !(hideCompleted && t.completed)),
-    today,
-  )
+  const due = active.filter((t) => t.dueDate === selected)
+  const undated = active.filter((t) => !t.dueDate)
+  const completed = todos.filter((t) => t.completed && t.completedOn === selected)
   const viewingToday = selected === today && month.year === monthOf(today).year && month.month === monthOf(today).month
 
   return (
@@ -162,34 +159,46 @@ export function TodoCalendar({ todos, today, hideCompleted, onAdd, ...actions }:
               }`}
             >
               <span>{fromDateKey(key).getDate()}</span>
-              {/* Up to three dots for open tasks (red if the day is overdue), a "+" for more,
-                  or a hollow dot when the day only has finished tasks. */}
-              <span className="flex h-1.5 items-center gap-0.5" aria-hidden>
+              {/* A filled green dot if something was completed that day, then up to three outlined
+                  dots for unfinished tasks due (red once overdue), and a "+" for more. */}
+              <span className="flex h-2 items-center gap-0.5" aria-hidden>
+                {info?.done ? <span className={`size-2 rounded-full ${isSelected ? 'bg-accent-fg' : 'bg-done'}`} /> : null}
                 {Array.from({ length: dots }, (_, i) => (
                   <span
                     key={i}
-                    className={`size-1.5 rounded-full ${isSelected ? 'bg-accent-fg' : info?.overdue ? 'bg-danger' : 'bg-accent'}`}
+                    className={`size-1.5 rounded-full border-[1.5px] ${isSelected ? 'border-accent-fg' : info?.overdue ? 'border-danger' : 'border-accent'}`}
                   />
                 ))}
                 {(info?.open ?? 0) > 3 && <span className="text-[9px] leading-none font-bold">+</span>}
-                {!dots && info?.done ? (
-                  <span className={`size-1.5 rounded-full border ${isSelected ? 'border-accent-fg' : 'border-muted'}`} />
-                ) : null}
               </span>
             </button>
           )
         })}
       </animated.div>
 
-      {/* The selected day */}
+      {/* Legend */}
+      <div className="mt-2 flex flex-wrap justify-center gap-x-4 gap-y-1 text-xs text-muted" aria-hidden>
+        {[
+          ['size-2 bg-done', 'Completed'],
+          ['size-1.5 border-[1.5px] border-accent', 'Due'],
+          ['size-1.5 border-[1.5px] border-danger', 'Overdue'],
+        ].map(([cls, label]) => (
+          <span key={label} className="flex items-center gap-1.5">
+            <span className={`rounded-full ${cls}`} /> {label}
+          </span>
+        ))}
+      </div>
+
+      {/* The selected day: what's due, then what was completed */}
       <div className="mt-4 border-t border-line pt-3">
         <p className="mb-1 px-1 text-sm font-medium">
           {shortDate(selected)}
           {selected === today && <span className="text-muted"> · Today</span>}
         </p>
-        {dayItems.length === 0 && !adding && <p className="px-1 py-1 text-sm text-muted">Nothing due this day.</p>}
+        <p className="mt-2 px-1 text-xs font-semibold tracking-wide text-muted uppercase">Due</p>
+        {due.length === 0 && !adding && <p className="px-1 py-1 text-sm text-muted">Nothing due this day.</p>}
         {/* key={selected}: another day is a fresh list, swapped instantly instead of every row animating out. */}
-        <TodoTaskList key={selected} items={dayItems} today={today} showDates={false} {...actions} />
+        <TodoTaskList key={selected} items={due} today={today} showDates={false} {...actions} />
         <div className="mt-1">
           {adding ? (
             <TextForm
@@ -207,6 +216,17 @@ export function TodoCalendar({ todos, today, hideCompleted, onAdd, ...actions }:
           )}
         </div>
       </div>
+
+      {completed.length > 0 && (
+        <div className="mt-3">
+          <p className="px-1 text-xs font-semibold tracking-wide text-muted uppercase">Completed</p>
+          <ul className="-mx-1">
+            {completed.map((t) => (
+              <CompletedRow key={t.id} todo={t} today={today} onRestore={onRestore} onDelete={actions.onDelete} />
+            ))}
+          </ul>
+        </div>
+      )}
 
       {/* Tasks without a date, so nothing disappears in calendar view */}
       {undated.length > 0 && (
