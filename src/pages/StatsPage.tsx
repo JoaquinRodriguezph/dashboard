@@ -3,12 +3,14 @@ import { ArrowLeft, Flame, Snowflake, Trophy } from 'lucide-react'
 import { buttonClass } from '../components/buttonStyles'
 import { Card } from '../components/Card'
 import { addDays, fromDateKey, toDateKey, weekStartOf } from '../lib/dates'
+import { useDayNotes } from '../lib/dayNotes'
 import { useSettings } from '../lib/settings'
 import { streaks, summarize, weekOf, type PeriodSummary } from '../lib/stats'
 import { useToday } from '../lib/useToday'
 import { DayDetails } from '../stats/DayDetails'
 import { Heatmap } from '../stats/Heatmap'
 import { ScoreChart } from '../stats/ScoreChart'
+import { Vacations } from '../stats/Vacations'
 import { history } from '../storage'
 import type { DateKey, HistoryDay } from '../types'
 
@@ -23,14 +25,16 @@ export default function StatsPage({ onBack }: { onBack: () => void }) {
   const [days, setDays] = useState<HistoryDay[] | null>(null)
   const [start, setStart] = useState<DateKey>(today)
   const [selected, setSelected] = useState<DateKey>(today)
+  const notes = useDayNotes()
 
   useEffect(() => {
-    // Reloads at midnight too (useToday changes), so "today" is always right.
+    // Reloads at midnight too (useToday changes), so "today" is always right, and
+    // when a day's title or vacation changes, which recalculates the streaks.
     history.getStart().then(async (s) => {
       setStart(s)
       setDays(await history.getRange(s, today))
     })
-  }, [today])
+  }, [today, notes])
 
   const byDate = new Map((days ?? []).map((d) => [d.date, d]))
   const { settings } = useSettings()
@@ -54,7 +58,7 @@ export default function StatsPage({ onBack }: { onBack: () => void }) {
         <h1 className="text-2xl font-semibold tracking-tight sm:text-4xl">Statistics</h1>
       </header>
 
-      {!days ? null : (
+      {!days || !notes ? null : (
         <div className="flex flex-col gap-4 lg:gap-6">
           {/* Streaks + this week / this month */}
           <div className="grid grid-cols-2 gap-4 lg:grid-cols-4 lg:gap-6">
@@ -79,16 +83,19 @@ export default function StatsPage({ onBack }: { onBack: () => void }) {
           </div>
 
           <Card title="Activity" meta="Tap a day for details">
-            <Heatmap days={days} start={start} today={today} selected={selected} onSelect={setSelected} frozen={frozen} />
+            <Heatmap days={days} start={start} today={today} selected={selected} onSelect={setSelected} frozen={frozen} notes={notes} />
           </Card>
 
           <div className="grid gap-4 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)] lg:items-start lg:gap-6">
             <Card title="Last 30 days" meta="Daily score vs target">
               <ScoreChart days={last30} today={today} selected={selected} onSelect={setSelected} />
             </Card>
-            <Card title="Day details">
-              <DayDetails date={selected} day={selected >= start ? byDate.get(selected) : undefined} today={today} />
-            </Card>
+            <div className="flex flex-col gap-4 lg:gap-6">
+              <Card title="Day details">
+                <DayDetails date={selected} day={selected >= start ? byDate.get(selected) : undefined} note={notes[selected]} today={today} />
+              </Card>
+              <Vacations notes={notes} today={today} />
+            </div>
           </div>
         </div>
       )}

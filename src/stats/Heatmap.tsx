@@ -1,7 +1,7 @@
 import { useEffect, useRef, type CSSProperties, type KeyboardEvent } from 'react'
 import { addDays, fromDateKey, toDateKey } from '../lib/dates'
 import { dayLevel } from '../lib/stats'
-import type { DateKey, HistoryDay } from '../types'
+import type { DateKey, DayNote, HistoryDay } from '../types'
 
 interface HeatmapProps {
   /** history.getRange(start, today): one entry per day, oldest first. */
@@ -10,8 +10,10 @@ interface HeatmapProps {
   today: DateKey
   selected: DateKey
   onSelect: (date: DateKey) => void
-  /** Missed days a streak freeze saved: shown in ice blue. */
+  /** Missed days a streak freeze saved: shown with an icy outline. */
   frozen?: DateKey[]
+  /** Day titles and vacation days. */
+  notes?: Record<DateKey, DayNote>
 }
 
 const SHOW_AT_LEAST_WEEKS = 26
@@ -22,7 +24,8 @@ const LEVEL_CLASS = {
   reached: 'bg-accent',
   partial: 'bg-accent/35',
   missed: 'bg-line',
-  frozen: 'bg-sky-400/70',
+  vacation: 'bg-vacation',
+  frozen: 'bg-line ring-2 ring-sky-500 ring-inset',
   before: 'bg-line/30', // before history started: not "missed", just no data
 }
 
@@ -31,6 +34,7 @@ const fmt = (key: DateKey, opts: Intl.DateTimeFormatOptions) => fromDateKey(key)
 function cellLabel(key: DateKey, day: HistoryDay | undefined, today: DateKey): string {
   const date = fmt(key, { weekday: 'short', month: 'short', day: 'numeric' }) + (key === today ? ' (today)' : '')
   if (!day) return `${date}: before history started`
+  if (day.vacation) return `${date}: vacation day, ${day.score} points${day.reached ? ', target reached' : ''}`
   if (day.missed) return `${date}: missed, 0 points`
   return `${date}: ${day.score} of ${day.target} points${day.reached ? ', target reached' : ''}`
 }
@@ -38,13 +42,13 @@ function cellLabel(key: DateKey, day: HistoryDay | undefined, today: DateKey): s
 /**
  * A GitHub-style calendar heatmap: one column per week (Sunday at the top), one
  * square per day. Accent = target reached, light accent = some points, grey =
- * missed. Today is outlined. Click/tap a day to see its details.
+ * missed, soft blue = vacation. Today is outlined. Click/tap a day to see its details.
  *
  * It's plain HTML buttons in a CSS grid (grid-auto-flow: column fills each
  * week's 7 rows before moving to the next column). On a phone it scrolls
  * sideways and starts scrolled to today.
  */
-export function Heatmap({ days, start, today, selected, onSelect, frozen = [] }: HeatmapProps) {
+export function Heatmap({ days, start, today, selected, onSelect, frozen = [], notes = {} }: HeatmapProps) {
   const byDate = new Map(days.map((d) => [d.date, d]))
 
   // Which weeks to show: from the history start (at most a year back), but at
@@ -121,8 +125,9 @@ export function Heatmap({ days, start, today, selected, onSelect, frozen = [] }:
                 if (key > today) return <span key={key} aria-hidden /> // rest of this week
                 const day = key >= start ? byDate.get(key) : undefined
                 const isFrozen = frozen.includes(key)
-                const level = isFrozen ? 'frozen' : day ? dayLevel(day) : 'before'
-                const label = cellLabel(key, day, today) + (isFrozen ? ', streak saved by a freeze' : '')
+                const note = notes[key]
+                const level = isFrozen ? 'frozen' : day ? dayLevel(day) : note?.vacation ? 'vacation' : 'before'
+                const label = (note?.title ? `${note.title} · ` : '') + cellLabel(key, day, today) + (isFrozen ? ', streak saved by a freeze' : '')
                 const isSelected = key === selected
                 return (
                   <button
@@ -155,7 +160,8 @@ export function Heatmap({ days, start, today, selected, onSelect, frozen = [] }:
           ['bg-accent', 'Target reached'],
           ['bg-accent/35', 'Some points'],
           ['bg-line', 'Missed'],
-          ...(frozen.length ? [['bg-sky-400/70', 'Streak freeze']] : []),
+          ...(Object.values(notes).some((n) => n.vacation) ? [['bg-vacation', 'Vacation']] : []),
+          ...(frozen.length ? [['bg-line ring-2 ring-sky-500 ring-inset', 'Streak freeze']] : []),
         ].map(([cls, label]) => (
           <span key={label} className="flex items-center gap-1.5">
             <span className={`size-3 rounded-[3px] ${cls}`} /> {label}

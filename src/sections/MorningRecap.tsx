@@ -56,7 +56,13 @@ export function MorningRecap() {
       </span>
       <div className="min-w-0 flex-1 text-sm">
         <p className="font-semibold">
-          {y.reached ? 'Yesterday you hit your target 🎉' : y.score > 0 ? 'Yesterday you made progress' : 'Yesterday was a rest day'}
+          {y.reached
+            ? 'Yesterday you hit your target 🎉'
+            : y.vacation
+              ? `Yesterday was a vacation day${y.title ? `: ${y.title}` : ''} 🌴`
+              : y.score > 0
+                ? 'Yesterday you made progress'
+                : 'Nothing logged yesterday. Fresh start today!'}
         </p>
         <ul className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-muted">
           <li>

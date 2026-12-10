@@ -81,7 +81,8 @@ export function ScoreChart({ days, today, selected, onSelect }: ScoreChartProps)
             const isSelected = key === selected
             return (
               <g key={key} onClick={() => d && onSelect(key)} className={d ? 'cursor-pointer' : ''}>
-                <title>{d ? `${short(key)}: ${d.score} / ${d.target} pts` : `${short(key)}: before history started`}</title>
+                <title>{d ? `${d.title ? `${d.title} · ` : ''}${short(key)}: ${d.score} / ${d.target} pts` : `${short(key)}: before history started`}</title>
+                {d?.vacation && <rect x={x(i)} y={PAD.top} width={band} height={plotH} className="fill-vacation/25" />}
                 <rect x={x(i)} y={PAD.top} width={band} height={plotH} className={isSelected ? 'fill-accent/10' : 'fill-transparent'} />
                 {d && d.score > 0 && (
                   <rect
@@ -124,6 +125,11 @@ export function ScoreChart({ days, today, selected, onSelect }: ScoreChartProps)
           </svg>
           Target
         </span>
+        {days.some((d) => d.vacation) && (
+          <span className="flex items-center gap-1.5">
+            <span className="size-3 rounded-[3px] bg-vacation/40" /> Vacation
+          </span>
+        )}
       </div>
     </div>
   )

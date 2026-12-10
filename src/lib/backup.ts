@@ -3,7 +3,7 @@ import { toDateKey } from './dates'
 import { normalizeSchedule } from './schedule'
 import { DEFAULT_TIERS, validTiers } from './tiers'
 import { guessCompletedOn } from './todos'
-import type { DailyStep, MotivationSettings, Progress, Redemption, Reward, TierThresholds, BackgroundSettings, DateKey, DayItem, DayRecord, DoubleExposureSettings, ImportData, Photo, Settings, Todo } from '../types'
+import type { DailyStep, MotivationSettings, Progress, Redemption, Reward, TierThresholds, BackgroundSettings, DateKey, DayItem, DayNote, DayRecord, DoubleExposureSettings, ImportData, Photo, Settings, Todo } from '../types'
 
 // A backup file looks like:
 //   { "app": "personal-dashboard", "version": 2, "exportedAt": "...",
@@ -24,10 +24,11 @@ import type { DailyStep, MotivationSettings, Progress, Redemption, Reward, TierT
 //   8: adds "category" on dailies (optional: missing = sorted by difficulty)
 //   9: adds "completedOn" on tasks (missing = worked out from completedAt);
 //      settings.hideCompletedTodos is gone (ignored)
+//  10: adds "dayNotes": day titles and vacation days (optional)
 // Older versions are still accepted; missing fields get their defaults.
 
 const APP_ID = 'personal-dashboard'
-const VERSION = 9
+const VERSION = 10
 const MAX_FILE_BYTES = 100 * 1024 * 1024 // photos make backups big
 
 /** How a photo is written in the JSON file: the JPEG as a base64 "data URL". */
@@ -260,7 +261,22 @@ function validateData(d: Obj): ImportData {
       at: str(v, 'at', w),
     })),
     progress: d.progress === undefined ? undefined : validateProgress(d.progress),
+    dayNotes: d.dayNotes === undefined ? undefined : validateDayNotes(d.dayNotes),
   }
+}
+
+function validateDayNotes(raw: unknown): Record<DateKey, DayNote> {
+  if (!isObj(raw)) fail('"dayNotes" should be an object of days')
+  const out: Record<DateKey, DayNote> = {}
+  for (const [key, v] of Object.entries(raw)) {
+    const where = `dayNotes ${key}`
+    dateKey(key, where)
+    if (!isObj(v)) fail(`${where} is not an object`)
+    const title = optStr(v, 'title', where)
+    const vacation = v.vacation === undefined ? false : bool(v, 'vacation', where)
+    if (title || vacation) out[key] = { ...(title ? { title } : {}), ...(vacation ? { vacation } : {}) }
+  }
+  return out
 }
 
 /** A reward's price: a whole number from 1 to 100,000. */

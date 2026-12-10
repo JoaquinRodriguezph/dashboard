@@ -1,23 +1,27 @@
 import { ListChecks, Repeat } from 'lucide-react'
+import { DayNoteEditor } from '../components/DayNoteEditor'
 import { fromDateKey } from '../lib/dates'
-import type { DateKey, HistoryDay } from '../types'
+import type { DateKey, DayNote, HistoryDay } from '../types'
 
 interface DayDetailsProps {
   date: DateKey
   /** undefined = the day is before history started. */
   day: HistoryDay | undefined
+  note: DayNote | undefined
   today: DateKey
 }
 
 /** One day's score vs target, and everything completed that day (as it was then). */
-export function DayDetails({ date, day, today }: DayDetailsProps) {
+export function DayDetails({ date, day, note, today }: DayDetailsProps) {
   const label = fromDateKey(date).toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })
 
   const status = !day
     ? { text: 'Before history started', cls: 'bg-line/60 text-muted' }
     : day.reached
       ? { text: 'Target reached', cls: 'bg-accent text-accent-fg' }
-      : day.missed
+      : day.vacation
+        ? { text: 'Streak paused', cls: 'bg-vacation/30 text-fg' }
+        : day.missed
         ? { text: date === today ? 'Nothing yet today' : 'Missed', cls: 'bg-line text-muted' }
         : { text: date === today ? 'In progress' : 'Below target', cls: 'bg-accent-soft text-fg' }
 
@@ -27,6 +31,9 @@ export function DayDetails({ date, day, today }: DayDetailsProps) {
         {label}
         {date === today && ' · Today'}
       </p>
+      <div className="mt-1">
+        <DayNoteEditor key={date} date={date} note={note} />
+      </div>
       <div className="mt-1 flex flex-wrap items-baseline gap-x-3 gap-y-1">
         <p className="text-3xl font-semibold tabular-nums">
           {day?.score ?? 0}

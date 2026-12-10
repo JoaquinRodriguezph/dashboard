@@ -21,6 +21,10 @@ export interface Streaks {
  * used automatically and the streak carries on. It saves exactly one day:
  * two misses in a row still break it.
  *
+ * Vacation days are skipped, like a pause: they don't break the streak, don't
+ * add to it, and never use a freeze. (Unless you reached the target anyway:
+ * then the day counts like any other.)
+ *
  * Today doesn't break the streak until it's over: in the morning, before
  * you've reached today's target, yesterday's streak still counts.
  */
@@ -33,6 +37,7 @@ export function streaks(days: HistoryDay[], today: DateKey, { freeze = false } =
 
   for (const d of days) {
     if (d.date === today && !d.reached) break // today is still in progress
+    if (d.vacation && !d.reached) continue // paused
     if (d.reached) {
       run++
       previousFrozen = false
@@ -61,7 +66,7 @@ export function weekOf(date: DateKey): DateKey {
 }
 
 export interface PeriodSummary {
-  /** Days in the period so far (since history started). */
+  /** Days in the period so far (since history started), vacation days left out. */
   days: number
   /** How many of those reached the target. */
   reached: number
@@ -72,19 +77,22 @@ export interface PeriodSummary {
 }
 
 export function summarize(days: HistoryDay[]): PeriodSummary {
-  const total = days.reduce((sum, d) => sum + d.score, 0)
+  const sum = (list: HistoryDay[]) => list.reduce((s, d) => s + d.score, 0)
+  // A vacation day isn't expected to score, so it doesn't pull the numbers down.
+  const counted = days.filter((d) => !d.vacation || d.reached)
   return {
-    days: days.length,
-    reached: days.filter((d) => d.reached).length,
-    total,
-    average: days.length > 0 ? Math.round(total / days.length) : 0,
+    days: counted.length,
+    reached: counted.filter((d) => d.reached).length,
+    total: sum(days),
+    average: counted.length > 0 ? Math.round(sum(counted) / counted.length) : 0,
   }
 }
 
 /** Heatmap colour level for a day. */
-export type DayLevel = 'reached' | 'partial' | 'missed'
+export type DayLevel = 'reached' | 'partial' | 'missed' | 'vacation'
 
 export function dayLevel(d: HistoryDay): DayLevel {
+  if (d.vacation) return 'vacation'
   if (d.reached) return 'reached'
   return d.score > 0 ? 'partial' : 'missed'
 }

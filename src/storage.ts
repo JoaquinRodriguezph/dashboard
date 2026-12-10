@@ -30,6 +30,7 @@ import type {
   DailyChecks,
   DateKey,
   DayItem,
+  DayNote,
   DayRecord,
   DevicePrefs,
   DoubleExposureSettings,
@@ -65,6 +66,7 @@ const KEYS = {
   rewards: 'rewards',
   redemptions: 'redemptions',
   progress: 'progress',
+  dayNotes: 'dayNotes',
 } as const
 
 /** What a new daily or task is worth unless you choose otherwise. */
@@ -391,6 +393,7 @@ export const history = {
    */
   async getRange(from: DateKey, to: DateKey): Promise<HistoryDay[]> {
     const all = readHistory()
+    const notes = read<Record<DateKey, DayNote>>(KEYS.dayNotes, {})
     const start = await history.getStart()
     const today = toDateKey(new Date())
     const first = from > start ? from : start
@@ -403,8 +406,8 @@ export const history = {
       const record = all[key]
       days.push(
         record
-          ? { ...record, missed: false }
-          : { date: key, items: [], score: 0, target: currentTargetFor(key), reached: false, missed: true },
+          ? { ...record, ...notes[key], missed: false }
+          : { date: key, items: [], score: 0, target: currentTargetFor(key), reached: false, ...notes[key], missed: true },
       )
     }
     return days
@@ -413,6 +416,50 @@ export const history = {
   /** The first day history was kept. Days before it don't count as missed. */
   async getStart(): Promise<DateKey> {
     return read<DateKey | null>(KEYS.historyStart, null) ?? toDateKey(new Date())
+  },
+}
+
+// ── Day titles and vacation days ─────────────────────────────────────────────
+// Stored as { "2026-12-20": { title: "Baguio trip", vacation: true }, … }, for
+// any day: past, today or future. Streaks are calculated from the history each
+// time, so marking a past day as vacation changes them straight away.
+
+function writeNotes(change: (notes: Record<DateKey, DayNote>) => void): void {
+  const notes = read<Record<DateKey, DayNote>>(KEYS.dayNotes, {})
+  change(notes)
+  write(KEYS.dayNotes, notes)
+}
+
+/** Every date from `from` to `to`, inclusive. */
+function datesBetween(from: DateKey, to: DateKey): DateKey[] {
+  const dates: DateKey[] = []
+  for (let d = fromDateKey(from); toDateKey(d) <= to; d = addDays(d, 1)) dates.push(toDateKey(d))
+  return dates
+}
+
+export const dayNotes = {
+  async all(): Promise<Record<DateKey, DayNote>> {
+    return read<Record<DateKey, DayNote>>(KEYS.dayNotes, {})
+  },
+  /** Replaces a day's note. No title and no vacation = no note at all. */
+  async set(date: DateKey, { title, vacation }: DayNote): Promise<void> {
+    const note: DayNote = { ...(title?.trim() ? { title: title.trim() } : {}), ...(vacation ? { vacation: true } : {}) }
+    writeNotes((notes) => {
+      if (note.title || note.vacation) notes[date] = note
+      else delete notes[date]
+    })
+  },
+  /** Marks a range of days as vacation. A title, if given, replaces the days' own titles. */
+  async addVacation(from: DateKey, to: DateKey, title: string): Promise<void> {
+    writeNotes((notes) => {
+      for (const date of datesBetween(from, to)) notes[date] = { ...notes[date], ...(title.trim() ? { title: title.trim() } : {}), vacation: true }
+    })
+  },
+  /** Removes the notes of a range of days. */
+  async removeRange(from: DateKey, to: DateKey): Promise<void> {
+    writeNotes((notes) => {
+      for (const date of datesBetween(from, to)) delete notes[date]
+    })
   },
 }
 
@@ -868,6 +915,7 @@ export async function exportAll(): Promise<AllData> {
     rewards: await rewards.list(),
     redemptions: await rewards.redemptions(),
     progress: await rewards.getProgress(),
+    dayNotes: await dayNotes.all(),
   }
 }
 
@@ -898,4 +946,5 @@ export async function importAll(data: ImportData, photos?: Photo[]): Promise<voi
   if (data.rewards) write(KEYS.rewards, data.rewards)
   if (data.redemptions) write(KEYS.redemptions, data.redemptions)
   if (data.progress) write(KEYS.progress, data.progress)
+  if (data.dayNotes) write(KEYS.dayNotes, data.dayNotes)
 }

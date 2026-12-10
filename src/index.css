@@ -37,6 +37,8 @@
   --hygiene: oklch(0.5 0.13 245);
   /* Completed tasks: green, clearly different from the teal accent. */
   --done: oklch(0.52 0.15 145);
+  /* Vacation days: a soft sky blue. */
+  --vacation: oklch(0.74 0.11 235);
   /* Neutral layer over the photo background: pure white, no colour cast. */
   --scrim: rgb(255 255 255 / 0.58);
   --scrim-strong: rgb(255 255 255 / 0.8); /* behind the greeting at the top */
@@ -74,6 +76,7 @@
 @theme inline {
   --color-affirmation: var(--affirmation);
   --color-hard: var(--hard);
+  --color-vacation: var(--vacation);
   --color-done: var(--done);
   --color-hygiene: var(--hygiene);
   --color-bg: var(--bg);

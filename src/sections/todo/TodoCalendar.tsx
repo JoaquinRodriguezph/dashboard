@@ -2,14 +2,16 @@ import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { animated, useSpring } from '@react-spring/web'
 import { ChevronLeft, ChevronRight, Plus } from 'lucide-react'
 import { buttonClass } from '../../components/buttonStyles'
+import { DayNoteEditor } from '../../components/DayNoteEditor'
 import { IconButton } from '../../components/IconButton'
 import { pointsField } from '../../components/PointsBadge'
 import { TextForm } from '../../components/TextForm'
 import { addDaysKey, isInMonth, monthGrid, monthLabel, monthOf, shiftMonth, tasksByDay, type DayInfo, type MonthRef } from '../../lib/calendar'
+import { noteRuns, runLabel, useDayNotes } from '../../lib/dayNotes'
 import { fromDateKey, toDateKey } from '../../lib/dates'
 import { parsePoints } from '../../lib/score'
 import { DEFAULT_POINTS } from '../../storage'
-import type { DateKey, Todo } from '../../types'
+import type { DateKey, DayNote, Todo } from '../../types'
 import { CompletedRow } from './CompletedView'
 import { TodoTaskList, type TodoActions } from './TodoTaskList'
 
@@ -28,8 +30,10 @@ const longDate = (key: DateKey) => fromDateKey(key).toLocaleDateString(undefined
 const shortDate = (key: DateKey) => fromDateKey(key).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })
 
 /** What a screen reader hears for one day, e.g. "Tuesday, November 17, today, 2 tasks, 1 overdue day". */
-function dayLabel(key: DateKey, today: DateKey, info: DayInfo | undefined): string {
+function dayLabel(key: DateKey, today: DateKey, info: DayInfo | undefined, note: DayNote | undefined): string {
   const parts = [longDate(key)]
+  if (note?.title) parts.push(note.title)
+  if (note?.vacation) parts.push('vacation day')
   if (key === today) parts.push('today')
   if (info?.open) parts.push(`${info.open} open task${info.open === 1 ? '' : 's'}`)
   if (info?.done) parts.push(`${info.done} completed`)
@@ -47,6 +51,10 @@ export function TodoCalendar({ todos, active, today, onAdd, onRestore, ...action
   const [adding, setAdding] = useState(false)
   const days = monthGrid(month)
   const byDay = tasksByDay(todos, today)
+  const notes = useDayNotes() ?? {}
+  // The titled days and vacations in this month, listed under the calendar.
+  const inMonth = days.filter((key) => isInMonth(key, month))
+  const runs = noteRuns(notes).filter((r) => r.from <= inMonth[inMonth.length - 1] && r.to >= inMonth[0])
 
   // A short sideways slide when the month changes (skipped with reduce motion).
   const [slide, slideApi] = useSpring(() => ({ x: 0, opacity: 1 }))
@@ -133,6 +141,7 @@ export function TodoCalendar({ todos, active, today, onAdd, onRestore, ...action
       >
         {days.map((key) => {
           const info = byDay.get(key)
+          const note = notes[key]
           const isSelected = key === selected
           const isToday = key === today
           const inMonth = isInMonth(key, month)
@@ -148,17 +157,22 @@ export function TodoCalendar({ todos, active, today, onAdd, onRestore, ...action
               tabIndex={isSelected ? 0 : -1}
               aria-pressed={isSelected}
               aria-current={isToday ? 'date' : undefined}
-              aria-label={dayLabel(key, today, info)}
+              aria-label={dayLabel(key, today, info, note)}
+              title={note?.title ?? (note?.vacation ? 'Vacation day' : undefined)}
               onClick={() => select(key)}
-              className={`flex h-11 min-w-0 flex-col items-center justify-center gap-0.5 rounded-lg text-sm tabular-nums transition duration-150 active:scale-95 motion-reduce:transition-none ${
+              className={`relative flex h-11 min-w-0 flex-col items-center justify-center gap-0.5 rounded-lg text-sm tabular-nums transition duration-150 active:scale-95 motion-reduce:transition-none ${
                 isSelected
                   ? 'bg-accent font-semibold text-accent-fg'
-                  : `hover:bg-surface-hover ${isToday ? 'font-semibold ring-2 ring-accent ring-inset' : ''} ${
+                  : `${note?.vacation ? 'bg-vacation/25 hover:bg-vacation/40' : 'hover:bg-surface-hover'} ${isToday ? 'font-semibold ring-2 ring-accent ring-inset' : ''} ${
                       info?.overdue ? 'font-semibold text-danger' : inMonth ? '' : 'text-muted/70'
                     }`
               }`}
             >
               <span>{fromDateKey(key).getDate()}</span>
+              {/* A little corner mark on days with a title */}
+              {note?.title && (
+                <span aria-hidden className={`absolute top-1 right-1 size-1.5 rounded-[2px] ${isSelected ? 'bg-accent-fg' : 'bg-vacation'}`} />
+              )}
               {/* A filled green dot if something was completed that day, then up to three outlined
                   dots for unfinished tasks due (red once overdue), and a "+" for more. */}
               <span className="flex h-2 items-center gap-0.5" aria-hidden>
@@ -187,7 +201,35 @@ export function TodoCalendar({ todos, active, today, onAdd, onRestore, ...action
             <span className={`rounded-full ${cls}`} /> {label}
           </span>
         ))}
+        {runs.some((r) => r.title) && (
+          <span className="flex items-center gap-1.5">
+            <span className="size-1.5 rounded-[2px] bg-vacation" /> Titled
+          </span>
+        )}
+        {runs.some((r) => r.vacation) && (
+          <span className="flex items-center gap-1.5">
+            <span className="size-3 rounded-[3px] bg-vacation/40" /> Vacation
+          </span>
+        )}
       </div>
+
+      {/* This month's titles, e.g. "Dec 20 – Dec 26  Baguio trip" */}
+      {runs.length > 0 && (
+        <ul className="mt-2 space-y-0.5">
+          {runs.map((r) => (
+            <li key={r.from}>
+              <button
+                type="button"
+                onClick={() => select(r.from)}
+                className="flex min-h-8 w-full items-baseline gap-2 rounded-lg px-2 py-1 text-left text-sm transition-colors hover:bg-surface-hover motion-reduce:transition-none"
+              >
+                <span className="shrink-0 text-xs text-muted tabular-nums">{runLabel(r)}</span>
+                <span className="min-w-0 truncate">{r.title ?? 'Vacation'}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
 
       {/* The selected day: what's due, then what was completed */}
       <div className="mt-4 border-t border-line pt-3">
@@ -195,6 +237,9 @@ export function TodoCalendar({ todos, active, today, onAdd, onRestore, ...action
           {shortDate(selected)}
           {selected === today && <span className="text-muted"> · Today</span>}
         </p>
+        <div className="px-1">
+          <DayNoteEditor key={selected} date={selected} note={notes[selected]} />
+        </div>
         <p className="mt-2 px-1 text-xs font-semibold tracking-wide text-muted uppercase">Due</p>
         {due.length === 0 && !adding && <p className="px-1 py-1 text-sm text-muted">Nothing due this day.</p>}
         {/* key={selected}: another day is a fresh list, swapped instantly instead of every row animating out. */}

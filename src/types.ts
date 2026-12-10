@@ -212,6 +212,16 @@ export interface DayRecord {
 }
 
 /**
+ * What you say about a day: a title and/or "this was a vacation". Kept apart
+ * from DayRecord because future days have no record, and past ones are final.
+ */
+export interface DayNote {
+  title?: string
+  /** A rest / vacation day: skipped by streaks, never "missed". */
+  vacation?: boolean
+}
+
+/**
  * Which dailies are checked, and on which day. If `date` isn't today, every
  * task counts as unchecked: that's how the midnight reset works.
  */
@@ -226,7 +236,7 @@ export interface DailyChecks {
  * One day in a history range: a saved record, or a "missed" day with no
  * activity (score 0). Missed days aren't stored; they're filled in when read.
  */
-export type HistoryDay = DayRecord & { missed: boolean }
+export type HistoryDay = DayRecord & DayNote & { missed: boolean }
 
 /** One week's major goal. `weekStart` is the Sunday that week begins on. */
 export interface WeeklyGoal {
@@ -270,6 +280,8 @@ export interface AllData {
   rewards: Reward[]
   redemptions: Redemption[]
   progress: Progress
+  /** Day titles and vacation days, keyed by date. */
+  dayNotes: Record<DateKey, DayNote>
 }
 
 /** Something I could do. Can be sent to the To-Do list, after which it's marked as added. */
@@ -286,5 +298,5 @@ export interface Idea {
  * What an import provides. Lists that were added in later versions are optional:
  * an older backup doesn't have them, and importing it keeps the current ones.
  */
-type AddedLater = 'todos' | 'ideas' | 'history' | 'historyStart' | 'rewards' | 'redemptions' | 'progress'
+type AddedLater = 'todos' | 'ideas' | 'history' | 'historyStart' | 'rewards' | 'redemptions' | 'progress' | 'dayNotes'
 export type ImportData = Omit<AllData, AddedLater> & Partial<Pick<AllData, AddedLater>>
