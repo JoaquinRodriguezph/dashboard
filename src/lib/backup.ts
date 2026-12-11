@@ -58,8 +58,8 @@ function blobToDataUrl(blob: Blob): Promise<string> {
   })
 }
 
-/** Builds a backup and makes the browser download it as a .json file. */
-export async function downloadBackup({ includePhotos }: { includePhotos: boolean }): Promise<void> {
+/** All data as a .json file. */
+export async function buildBackup({ includePhotos }: { includePhotos: boolean }): Promise<Blob> {
   const stored = includePhotos ? await getPhotos() : []
   // No photos → leave the field out entirely, so importing this file keeps
   // whatever photos the other device has instead of wiping them.
@@ -68,13 +68,17 @@ export async function downloadBackup({ includePhotos }: { includePhotos: boolean
     : undefined
 
   const file = { app: APP_ID, version: VERSION, exportedAt: new Date().toISOString(), data: await exportAll(), photos }
-  const blob = new Blob([JSON.stringify(file)], { type: 'application/json' })
+  return new Blob([JSON.stringify(file)], { type: 'application/json' })
+}
+
+/** Makes the browser download a backup. */
+export function saveBackupFile(blob: Blob, name = 'dashboard-backup'): void {
   const url = URL.createObjectURL(blob)
   const a = document.createElement('a')
   a.href = url
-  a.download = `dashboard-backup-${toDateKey(new Date())}.json`
+  a.download = `${name}-${toDateKey(new Date())}.json`
   a.click()
-  URL.revokeObjectURL(url)
+  window.setTimeout(() => URL.revokeObjectURL(url), 10_000) // give the download time to start
 }
 
 // ── Validation ───────────────────────────────────────────────────────────────

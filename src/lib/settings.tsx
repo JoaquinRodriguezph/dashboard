@@ -8,7 +8,9 @@ import {
   initStorage,
   saveDevicePrefs,
   saveSettings,
+  sync,
 } from '../storage'
+import { useRemoteReload } from './useRemoteReload'
 
 // Settings are needed in several places (header, goals, settings panel), so
 // they're shared through React context instead of being passed down as props.
@@ -39,8 +41,10 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
         setSettings(s)
         setDevicePrefs(prefs)
         setLoaded(true)
+        sync.start() // in the background: the page doesn't wait for it
       })
   }, [])
+  useRemoteReload(['settings'], () => void getSettings().then(setSettings))
 
   const updateSettings = useCallback((patch: Partial<Settings>) => {
     setSettings((prev) => {

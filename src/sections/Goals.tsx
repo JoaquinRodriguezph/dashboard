@@ -10,6 +10,7 @@ import { Tabs } from '../components/Tabs'
 import { TextForm } from '../components/TextForm'
 import { useCollapsible, useSettings } from '../lib/settings'
 import { addGoal, clearCompletedGoals, deleteGoal, getGoals, setGoalCompleted, updateGoalText } from '../storage'
+import { useRemoteReload } from '../lib/useRemoteReload'
 import type { Goal, GoalList } from '../types'
 
 const TABS: { id: GoalList; label: string }[] = [
@@ -43,6 +44,8 @@ export function Goals() {
       setLoaded(true)
     })
   }, [])
+
+  useRemoteReload(['goals'], () => void getGoals().then(setGoals))
 
   const inList = goals.filter((g) => g.list === tab)
   const completedCount = inList.filter((g) => g.completed).length

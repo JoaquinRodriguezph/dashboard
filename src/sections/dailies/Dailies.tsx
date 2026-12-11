@@ -14,6 +14,7 @@ import { useCategoryOpen, useSettings } from '../../lib/settings'
 import { EVERY_DAY, isScheduledOn, normalizeSchedule, scheduleLabel, scheduleOf, targetFor } from '../../lib/schedule'
 import { CATEGORIES, categoryOf, groupByCategory, withoutCategory } from '../../lib/categories'
 import { groupByTier, reorderSamePoints, tierOf, tierRange } from '../../lib/tiers'
+import { useRemoteReload } from '../../lib/useRemoteReload'
 import { useToday } from '../../lib/useToday'
 import { normalizeUrl } from '../../lib/url'
 import {
@@ -123,14 +124,15 @@ export function Dailies() {
   // Loads tasks and today's checks together, and again whenever `today` changes
   // (at midnight), which clears the checks. The list renders only after the
   // first load, so nothing animates just because data arrived.
-  useEffect(() => {
-    Promise.all([getDailies(), getDailyChecks(today), getStepChecks(today)]).then(([list, checks, steps]) => {
+  const loadDailies = () =>
+    void Promise.all([getDailies(), getDailyChecks(today), getStepChecks(today)]).then(([list, checks, steps]) => {
       setDailies(list)
       setDoneIds(checks)
       setStepChecks(steps)
       setLoaded(true)
     })
-  }, [today])
+  useEffect(loadDailies, [today])
+  useRemoteReload(['dailies', 'dailyChecks'], loadDailies)
 
   // Only today's dailies count (see lib/schedule.ts); the rest are hidden, or
   // shown under "Not today" in Edit mode so they can still be changed.

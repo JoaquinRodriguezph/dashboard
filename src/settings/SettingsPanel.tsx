@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState, type ChangeEvent } from 'react'
 import { Download, Upload, X } from 'lucide-react'
 import { IconButton } from '../components/IconButton'
-import { downloadBackup, parseBackupFile } from '../lib/backup'
+import { buildBackup, parseBackupFile, saveBackupFile } from '../lib/backup'
 import { useSettings } from '../lib/settings'
+import { useSync } from '../lib/useSync'
 import { importAll } from '../storage'
 import { DailyTargetSetting } from './DailyTargetSetting'
 import { MotivationSettings } from './MotivationSettings'
+import { SyncSettings } from './SyncSettings'
 import { TierSettings } from './TierSettings'
 import { DoubleExposureSettings } from './DoubleExposureSettings'
 import type { ThemePreference } from '../types'
@@ -28,6 +30,7 @@ const THEMES: { id: ThemePreference; label: string }[] = [
  */
 export function SettingsPanel({ open, onClose }: SettingsPanelProps) {
   const { settings, updateSettings } = useSettings()
+  const { linked } = useSync()
   const dialogRef = useRef<HTMLDialogElement>(null)
   const fileRef = useRef<HTMLInputElement>(null)
   const [message, setMessage] = useState<{ tone: 'error' | 'ok'; text: string } | null>(null)
@@ -72,7 +75,7 @@ export function SettingsPanel({ open, onClose }: SettingsPanelProps) {
     const keptList = kept.length > 1 ? `${kept.slice(0, -1).join(', ')} and ${kept[kept.length - 1]}` : kept[0]
     const keptNote = kept.length ? `Not in this backup, so your current ${keptList} are kept.\n` : ''
     const confirmed = window.confirm(
-      `Replace ALL current data with this backup from ${when}?\n\n${summary}\n${photoNote}${keptNote}\nTip: export your current data first if you might want it back.`,
+      `Replace ALL current data with this backup from ${when}?\n\n${summary}\n${photoNote}${keptNote}${linked ? 'Sync is on, so your other devices will change too.\n' : ''}\nTip: export your current data first if you might want it back.`,
     )
     if (!confirmed) return
 
@@ -136,6 +139,8 @@ export function SettingsPanel({ open, onClose }: SettingsPanelProps) {
             </div>
           </fieldset>
 
+          <SyncSettings panelOpen={open} />
+
           <DailyTargetSetting />
 
           <TierSettings />
@@ -147,7 +152,9 @@ export function SettingsPanel({ open, onClose }: SettingsPanelProps) {
           <div>
             <h3 className="mb-1.5 text-sm font-medium">Backup</h3>
             <p className="mb-2 text-sm text-muted">
-              Your data is saved in this browser only. Export a backup now and then, or to move to another device.
+              {linked
+                ? 'Your data is saved on this device and synced. An exported backup now and then is still a good idea.'
+                : 'Your data is saved in this browser only. Export a backup now and then, or to move to another device.'}
             </p>
             <label className="mb-2 flex cursor-pointer items-center gap-2 text-sm">
               <input
@@ -161,7 +168,7 @@ export function SettingsPanel({ open, onClose }: SettingsPanelProps) {
             <div className="flex flex-wrap gap-2">
               <button
                 type="button"
-                onClick={() => downloadBackup({ includePhotos })}
+                onClick={async () => saveBackupFile(await buildBackup({ includePhotos }))}
                 className={buttonClass('outline', 'md')}
               >
                 <Download size={16} /> Export data

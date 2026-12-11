@@ -8,6 +8,7 @@ import { IconButton } from '../components/IconButton'
 import { TextForm } from '../components/TextForm'
 import { useCollapsible } from '../lib/settings'
 import { useReducedMotion } from '../lib/useReducedMotion'
+import { useRemoteReload } from '../lib/useRemoteReload'
 import { addIdea, deleteIdea, getIdeas, ideaToTodo, updateIdeaText } from '../storage'
 import type { Idea } from '../types'
 
@@ -32,6 +33,8 @@ export function Ideas() {
     })
     return () => timers.current.forEach(clearTimeout)
   }, [])
+
+  useRemoteReload(['ideas'], () => void getIdeas().then(setIdeas))
 
   const reveal = (id: string) => {
     setRollingId(null)

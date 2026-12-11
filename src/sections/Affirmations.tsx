@@ -6,6 +6,7 @@ import { Card } from '../components/Card'
 import { IconButton } from '../components/IconButton'
 import { TextForm } from '../components/TextForm'
 import { hashString } from '../lib/dates'
+import { useRemoteReload } from '../lib/useRemoteReload'
 import { useToday } from '../lib/useToday'
 import { addAffirmation, deleteAffirmation, getAffirmations, updateAffirmation } from '../storage'
 import type { Affirmation } from '../types'
@@ -26,6 +27,8 @@ export function Affirmations() {
       setLoaded(true)
     })
   }, [])
+
+  useRemoteReload(['affirmations'], () => void getAffirmations().then(setItems))
 
   // A new day starts from that day's affirmation again.
   useEffect(() => setOffset(0), [today])

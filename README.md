@@ -3,8 +3,8 @@
 My personal dashboard: a Chrome startup page and an installable Android app (PWA).
 
 - **Dailies** (the main focus): a checklist that resets at local midnight, with optional
-  links, **grouped by difficulty** (Hard → Medium → Easy), **weekday schedules**, and
-  **steps** that break a vague daily into concrete actions
+  links, **grouped by difficulty** (Hard → Medium → Easy) plus a **Hygiene** group,
+  **weekday schedules**, and **steps** that break a vague daily into concrete actions
 - **Points and a daily target:** every daily and task is worth points; today's score is a
   ring next to Dailies ("45 / 60 pts") with a small celebration when you reach the target.
   The target is fixed, or a percentage of the points scheduled that day
@@ -13,7 +13,10 @@ My personal dashboard: a Chrome startup page and an installable Android app (PWA
   on every tick (flying points, a buzz on Android, an optional soft chime)
 - **Statistics page:** a heatmap of your days, streaks, week/month totals and a 30-day chart,
   from a history that saves every day
-- **To-Do:** one-off tasks with optional due dates, as a sorted **list** or a **month calendar**
+- **To-Do:** one-off tasks with optional due dates, as a sorted **list** or a **month calendar**,
+  with a searchable history of **completed** tasks
+- **Day titles and vacation days:** name any day ("Baguio trip"), and take days off without
+  losing your streak
 - **Weekly major goal:** one goal per Sunday-to-Saturday week, a Sunday reminder, a countdown, and history
 - **Words of affirmation:** a new one each day in its own font, plus a "show another" button
 - **Goals:** short-term and life goals in two tabs
@@ -22,7 +25,8 @@ My personal dashboard: a Chrome startup page and an installable Android app (PWA
 - **Double exposure background:** your own photos combined like analog film exposed twice
   (pure pixel math, no AI), as the full-page background, with optional slow animation
 - Greeting with your name, light/dark/system theme, JSON backup export and import
-- Works offline. Data stays on your device (`localStorage` + `IndexedDB`).
+- Works offline. Data is saved on your device (`localStorage` + `IndexedDB`), and
+  **syncs between your laptop and phone** through Supabase if you sign in
 
 Built with Vite, React, TypeScript, Tailwind CSS v4, React Spring, dnd-kit, and (for the
 optional live background) React Three Fiber.
@@ -134,7 +138,7 @@ itself never folds.
   differently and importing a backup never changes the layout.
 - **Accessible:** the header is a real `<button>` inside the `<h2>` with `aria-expanded`,
   so Enter/Space and screen readers work, with a visible focus ring. Closed content is
-  `inert` (Tab skips it). The card's buttons (Clear completed, Pick one…) appear only while open.
+  `inert` (Tab skips it). The card's buttons (Pick one, Edit…) appear only while open.
 - **Animation:** height + fade (~250 ms) with React Spring, using a one-row grid that springs
   between `0fr` and `1fr`, so the content never has to be measured. Off with reduce motion.
 - **Reusing it:** `const [open, toggle] = useCollapsible('ideas')` (from `lib/settings.tsx`), then
@@ -161,18 +165,29 @@ itself never folds.
 
 ### To-Do (`sections/todo/`, logic in `lib/todos.ts` and `lib/calendar.ts`)
 
-- **List | Calendar:** a toggle at the top switches views, remembered on this device. Both
-  views show the same tasks: one is added in the list, it's on the calendar too.
-- Add, edit, complete and **delete** tasks. Delete works on every task, completed ones too.
+- **List | Calendar | Completed:** a toggle at the top switches views, remembered on this
+  device. All three show the same tasks in different ways.
+- Add, edit, complete and **delete** tasks.
+- **Completing a task:** it shows as ticked for a moment, then slides out of the list. An
+  **Undo** toast stays for 6 seconds (`lib/undo.ts`, `components/UndoToast.tsx`).
 - **Due date (optional):** the browser's own date picker (Android's calendar on the phone,
   Chrome's popup on a laptop) plus quick chips: *Today*, *Tomorrow*, *Next week* (the coming
   Sunday, since weeks run Sunday–Saturday), *No date*.
 - **Sorting:** overdue first (oldest first, with a red bar and a red "2 days overdue" chip),
-  then today, then upcoming (soonest first), then tasks with no date, then completed ones.
+  then today, then upcoming (soonest first), then tasks with no date.
 - **Friendly dates:** "Today", "Tomorrow", "Sat, Nov 7" (the year only if it's not this
   year), "1 day overdue". A finished task just shows its date. Labels update by themselves at
   midnight.
-- The 👁 button hides completed tasks; **Clear completed** deletes them permanently (it asks first).
+
+#### Completed view (`sections/todo/CompletedView.tsx`)
+
+- Every finished task, grouped by the day you finished it, newest first, with its points,
+  its due date and whether it was on time or late. The search box finds old ones.
+- The date is saved on the task as `completedOn`, a **local** date.
+- **Restore** (↺) makes a task active again and takes its points off the day you finished
+  it. That day keeps its own target. If it would drop below that target (which can break a
+  streak), you're asked first.
+- **Delete** removes a task for good. The points it earned stay.
 
 #### Calendar view (`sections/todo/TodoCalendar.tsx`)
 
@@ -181,10 +196,10 @@ itself never folds.
   S   M   T   W   T   F   S
   1   2   3   4   5   6   7
   8   9  10  11  12  13  14
-          ∘
- 15  16 [17] 18  19  20  21        15 = red: overdue, unfinished
-  •      ••          •             dots = open tasks (up to 3, "+" for more)
- …                                 ∘ = only finished tasks that day
+          ●                       ● filled green = you completed something that day
+ 15  16 [17] 18  19  20  21       ○ outlined = tasks due (up to 3, "+" for more)
+  ○      ●○          ○              red outline + red number = overdue
+ …
 ─────────────────────────────
  Tue, Nov 17 · Today
   ○ Submit report        ✎ 🗑
@@ -198,7 +213,11 @@ itself never folds.
   Today has an accent ring; the selected day is filled in.
 - **Tap or click a day** to see its tasks below, where you can add (the date is preset),
   check off, edit (which can also move the date) and delete. Tasks without a date are in
-  the **No date** list underneath, so nothing disappears. *Hide completed* applies here too.
+  the **No date** list underneath, so nothing disappears.
+- A selected day has two lists: what's **due**, and what you **completed** that day (a task
+  shows on the day you finished it, not the day it was due).
+- **Day titles and vacations:** titled days get a small blue corner mark, vacation days a blue
+  background, and the month's titles are listed under the legend. Edit them here too.
 - **Keyboard:** the selected day is the one Tab stop in the grid; **arrows** move by a day
   or a week, **Page Up/Down** by a month. Screen readers hear e.g. "Sunday, November 15,
   1 open task, overdue".
@@ -226,7 +245,7 @@ A place to dump things you could do.
 
 ### Dailies (`sections/dailies/`)
 
-`Dailies.tsx` owns the data and actions, `TierGroup.tsx` draws one difficulty tier and
+`Dailies.tsx` owns the data and actions, `DailyGroup.tsx` draws one tier or category and
 `DailyRow.tsx` one daily.
 
 #### Difficulty tiers (`lib/tiers.ts`)
@@ -241,6 +260,15 @@ A place to dump things you could do.
   something to swap with. Only the handle starts a drag, so swiping elsewhere scrolls.
   Keyboard: Tab to a handle, **Space** to pick it up, **↑/↓** to move, **Space** to drop
   (Esc cancels).
+
+#### Categories: Hygiene (`lib/categories.ts`)
+
+- A daily can have a **category** instead of a tier. Pick it in the add/edit form: *By
+  difficulty* or *Hygiene*. Hygiene dailies always appear in their own group below the
+  tiers, whatever their points. Everything else about them works the same.
+- Tap the group's header to collapse it (remembered on this device).
+- **To add a category,** add one entry to `CATEGORIES` (id, label, icon, colour). The form
+  and the group appear by themselves.
 
 #### Weekday schedules (`lib/schedule.ts`)
 
@@ -334,7 +362,7 @@ Tailwind class `font-affirmation`.
 - **Snapshots:** each item's name and points are *copied* into the record when you complete
   it. Renaming, re-scoring or deleting an item later never changes a past day, and neither
   does changing the target: only today's record follows the current target.
-- **Midnight:** only today's record is ever written, so when the date changes, yesterday's
+- **Midnight:** only today's record is written (except when you restore an old to-do), so when the date changes, yesterday's
   record is final simply because nothing writes to it any more. Nothing has to run at
   midnight, which is why it works the same whether the app stayed open overnight or was
   closed for a week.
@@ -358,7 +386,7 @@ phone's back button) goes back.
 - **Streak freeze** ❄: one per week (Sunday–Saturday, not saved up). A missed day while a
   streak is going uses it automatically and the streak carries on. It saves exactly one
   day: two misses in a row still break it. The streak card says "Freeze ready this week"
-  or when it was used, and the heatmap shows saved days in ice blue.
+  or when it was used, and the heatmap shows saved days in grey with a blue outline.
 - **This week / this month** (Sunday–today, 1st–today): days the target was reached
   ("4 of 5 days"), average daily score (missed days count as 0), and total points.
 - **Activity heatmap:** one square per day, one column per week (Sunday at the top):
@@ -379,6 +407,19 @@ How it's built:
 - **No chart library:** the heatmap is a CSS grid of buttons and the bar chart is plain SVG
   drawn at its real width, so labels stay crisp on a phone. The maths (streaks, totals) is in
   `lib/stats.ts` as plain functions.
+
+### Day titles and vacation days (`lib/dayNotes.ts`)
+
+- **Title any day,** past or future: tap it on the Statistics heatmap or the To-Do calendar.
+  Titles show in the day details, as a tooltip on the heatmap, and on the calendar.
+- **Vacation days** pause your streak: they don't break it, don't add to it, and don't use up
+  the weekly freeze. If you reach the target anyway, the day counts as usual. They're also
+  left out of "5 of 7 days" and averages, and shown in soft blue. (A day saved by a *freeze*
+  is grey with a blue outline.)
+- **Mark a range** under Statistics → **Vacations**, for a future trip or one that already
+  happened. Streaks are calculated from the history every time, so marking a past trip
+  brings a broken streak back.
+- They're saved apart from the score history (as `dayNotes`), which is never edited.
 
 ---
 
@@ -544,10 +585,11 @@ slider). The worker isn't even downloaded until it's needed.
 |---|---|---|
 | Settings, dailies, to-dos, goals, ideas, affirmations, weekly goals | `localStorage` (keys `dash.v1.*`) | Small text data |
 | Score history (one record per active day) and the day it started | `localStorage` (keys `dash.v1.history`, `dash.v1.historyStart`) | About 1 kB per day: years fit easily |
+| Day titles and vacation days | `localStorage` (key `dash.v1.dayNotes`) | Small text data |
 | This device's layout: which sections are collapsed, To-Do list or calendar | `localStorage` (key `dash.device`) | A display preference per device, like the theme. **Not in backups** |
 | Your photos (downscaled to ≤1600px JPEG, ~100–300 KB each) and the cached double exposure | `IndexedDB` (database `dashboard`) | Binary images are too big for localStorage (~5 MB limit) |
 
-Both are **per browser, per device**:
+Without sync, these are **per browser, per device** (with it, see [Sync setup](#sync-setup)):
 
 - Your laptop and phone each have their own copy, and `localhost` (dev) is separate from
   the deployed site.
@@ -560,8 +602,9 @@ never go through it: they're read from IndexedDB and shown via `blob:` URLs.
 
 ### Backups
 
-- A backup (format version 7) contains everything: settings (daily target, tiers,
-  motivation switches), dailies (with points, schedules and steps) and to-dos, goals, ideas,
+- A backup (format version 10) contains everything: settings (daily target, tiers,
+  motivation switches), dailies (with points, categories, schedules and steps), **day titles
+  and vacations**, to-dos (with completed ones), goals, ideas,
   affirmations, weekly goals, **the full score history** (with bonuses), **rewards, the
   Spent log, your level progress** and, optionally, photos. Every history record is checked on import and its
   score recalculated from its items.
@@ -595,24 +638,93 @@ each numbered step in `MIGRATIONS` that hasn't run yet:
 | 7 | difficulty tier thresholds (11 and 26) |
 | 8 | the target mode (stays "fixed", as before); dailies without a schedule simply count as every day |
 | 9 | motivation switches (all on except sound), and the level you've already reached counts as celebrated, so there's no surprise party for old points |
+| 10 | the date each completed task was finished (from the day whose score it's in, or its saved time) |
 
-(Steps needed no migration: a daily without `steps` simply has none.)
+(Steps, categories and day notes needed no migration: missing simply means none.)
 
 Your goals were never converted. They stay exactly as they were, just shown in the new
 bottom row.
 
-### Switching to Supabase later
+### One file for all data
 
-All reading and writing goes through **one file: `src/storage.ts`**. Every function there
-is `async` and returns plain data (`getDailies()`, `addTodo(…)`, `ideaToTodo(id, date)`,
-`setDailyChecked(today, id, checked)`, `history.getRange(from, to)`, `getPhotos()`, …). To move to Supabase,
-rewrite the insides of those functions, using tables for the lists and **Supabase Storage**
-for the photos, and keep the same names and return types. No component needs to change.
-(`lib/idb.ts` is a helper used only by storage.ts.) `onDataChange()` is how cards hear about
-each other's changes (e.g. Ideas → To-Do); Supabase realtime could call it the same way.
+All reading and writing goes through `src/storage.ts`. No component knows where data lives
+or that Supabase exists. `onDataChange()` is how cards hear about each other's changes, and
+`onRemoteChange()` how they hear about changes from another device or tab.
 
 (One exception: `dash.themeCache` stays in localStorage on purpose. It lets the tiny script
 in `index.html` apply dark mode *before* the app loads, so the page never flashes white.)
+
+---
+
+## Sync setup
+
+Sync is optional. Signed out, the app works on one device exactly as before.
+
+### 1. Set up Supabase (once)
+
+1. Create a free project at [supabase.com](https://supabase.com).
+2. **SQL Editor → New query:** paste all of [supabase/schema.sql](supabase/schema.sql) and run it.
+   It ends with 14 rows saying `true`. Running it again is harmless.
+3. **Authentication → Users → Add user → Create new user:** your email and a strong
+   password, with *Auto Confirm User* ticked.
+4. **Authentication → Sign In / Providers:** turn **off** "Allow new users to sign up". Leave
+   Email on.
+
+### 2. Tell the app about it
+
+Two values, both safe to be public (they end up in the website's code):
+
+| Name | Where to find it |
+|---|---|
+| `VITE_SUPABASE_URL` | the project URL, `https://….supabase.co` |
+| `VITE_SUPABASE_PUBLISHABLE_KEY` | Settings → API Keys, starts with `sb_publishable_` |
+
+- **On your laptop:** copy `.env.example` to `.env.local` and fill them in. Git ignores it.
+- **On GitHub:** repo Settings → Secrets and variables → Actions → **Variables**. Then run the
+  deploy again. Without them the app builds fine, just without sync.
+
+**Never use the secret / service_role key.** It ignores every security rule. (`vite.config.ts`
+refuses to build if it finds one.)
+
+### 3. Sign in on each device
+
+Open **Settings → Sync** and sign in. The first time, the app downloads a backup of that
+device and keeps a copy in the browser. Then you choose:
+
+1. **Laptop first: "Upload this device's data".** The cloud becomes a copy of the laptop.
+2. **Then the phone: "Replace this device's data with the cloud's".**
+
+Nothing is sent or changed until you choose.
+
+### How sync works (`src/sync/`)
+
+- **Local first.** The app always reads and writes on the device, so it's instant and works
+  offline. Sync only copies things in the background.
+- **The outbox.** Every save goes through `write()` in storage.ts. It compares old and new,
+  and notes which rows changed, and when, in an outbox (`outbox.ts`).
+- **A sync** (`engine.ts`) *pushes* the outbox, then *pulls* what's new. It runs when the app
+  opens, comes back into view or comes back online, 2 seconds after a change, and every
+  minute while it's visible.
+- **One row per item** (`rows.ts`). Each thing you complete is its own row, so ticking
+  *Workout* on your phone and *Read* on your laptop, both offline, keeps both.
+- **The newest change wins** when both devices changed the *same* item. It goes by each
+  device's clock, so keep "automatic date and time" on.
+- **Deleting** marks a row as deleted instead of removing it, so the other device hears about it.
+- **Photos** go to a private bucket. Each device generates its own background from them.
+- **Not synced:** theme, collapsed sections, the To-Do view, and background animation.
+- **Status:** the cloud next to the date: synced, syncing, offline, or a problem. Tap it for details.
+- **Privacy:** Row Level Security on every table allows only rows with your user id.
+
+### Recovering from a backup
+
+1. On any signed-in device, use **Settings → Import data** and pick the backup file.
+2. It replaces that device's data, and sync then **replaces it everywhere else too**.
+
+To go back to how one device was before it ever synced, use **Settings → Sync → Backup from
+before syncing**, then import that file.
+
+A free Supabase project may be paused after about a week without use. Everything keeps
+working on your devices; press *Restore* in the Supabase dashboard and syncing carries on.
 
 ---
 
@@ -628,6 +740,10 @@ src/
 ├─ lib/
 │  ├─ dates.ts            Local-time date helpers (weeks start Sunday)
 │  ├─ todos.ts            Due-date status, friendly labels, sorting, quick dates
+│  ├─ categories.ts       Categories for dailies (Hygiene)
+│  ├─ dayNotes.ts         Day titles and vacation days
+│  ├─ undo.ts             "Undo" toasts
+│  ├─ useSync.ts          The sync status; useRemoteReload.ts: reload when another device changes data
 │  ├─ calendar.ts         Month grid (6 weeks from Sunday), task counts per day
 │  ├─ score.ts            Suggested daily target, points parsing
 │  ├─ stats.ts            Streaks (with streak freeze) and week/month summaries (pure functions)
@@ -645,7 +761,7 @@ src/
 │  ├─ settings.tsx        Settings shared via React context (useSettings)
 │  ├─ useTheme.ts         Applies light/dark, follows the system in "system" mode
 │  ├─ useReducedMotion.ts Reads the OS "reduce motion" setting
-│  ├─ backup.ts           Export download + import validation (format v7)
+│  ├─ backup.ts           Export download + import validation (format v10)
 │  ├─ idb.ts              Tiny IndexedDB helper, used only by storage.ts
 │  ├─ resizeImage.ts      Downscales uploads to ≤1600px JPEG
 │  ├─ grainTexture.ts     The noise tile for the living grain
@@ -656,20 +772,26 @@ src/
 │     ├─ client.ts        renderDoubleExposure(): talks to the worker
 │     ├─ ExposureContext.tsx Photos + cached image + when to regenerate
 │     └─ random.ts        Seeded random numbers (reproducible results)
+├─ sync/                  ★ The only code that knows about Supabase (used by storage.ts)
+│  ├─ engine.ts           Push, pull, sign in, upload/replace
+│  ├─ rows.ts             Local data ↔ database rows
+│  ├─ outbox.ts           Changes waiting to be sent
+│  ├─ photos.ts           Photo files in the private bucket
+│  └─ client.ts           The connection (loaded only when needed)
 ├─ components/            Reusable UI: Card, CollapsibleCard, TextForm, DateField, CheckButton,
 │                         IconButton, Tabs, Switch, ProgressRing, PointsBadge, AnimatedList,
 │                         StrikeText, Celebration, ScheduleField, FeedbackLayer,
-│                         buttonStyles, PageBackground
+│                         UndoToast, SyncStatus, DayNoteEditor, buttonStyles, PageBackground
 ├─ sections/              One file per dashboard section, plus index.ts (the registry)
 │  │                      and the header pieces (Header, SundayGoalChip), Rewards, MorningRecap
-│  ├─ dailies/            Dailies: Dailies.tsx (card + data), TierGroup, DailyRow, and the
+│  ├─ dailies/            Dailies: Dailies.tsx (card + data), DailyGroup, DailyRow, and the
 │  │                      steps (StepsControl = button + popover/sheet, StepsList, StepsEditor)
 │  └─ todo/               To-Do: Todo.tsx (card + data), TodoTaskList.tsx (rows, shared by
-│                         both views), TodoCalendar.tsx (month view)
+│                         both views), TodoCalendar.tsx (month view), CompletedView.tsx
 ├─ pages/StatsPage.tsx    The Statistics page (lazy-loaded)
-├─ stats/                 Its parts: Heatmap, ScoreChart (SVG), DayDetails
+├─ stats/                 Its parts: Heatmap, ScoreChart (SVG), DayDetails, Vacations
 ├─ settings/              The settings dialog (lazy-loaded) + DoubleExposureSettings,
-│                         DailyTargetSetting, TierSettings, MotivationSettings
+│                         DailyTargetSetting, TierSettings, MotivationSettings, SyncSettings
 └─ three/LiveExposure.tsx ★ The only WebGL code: live mode (lazy-loaded, off by default)
 ```
 
@@ -724,6 +846,8 @@ src/
    - Add validation for it in `validateData()` in `src/lib/backup.ts`.
    - If you change the shape of data that's already saved, add a step to `MIGRATIONS` in
      `src/storage.ts` and bump `CURRENT_SCHEMA`.
+   - To sync it, add a translation in `src/sync/rows.ts` (and its key and table names there),
+     and a table in `supabase/schema.sql` (run it again in Supabase).
 
 4. For lists, use `<AnimatedList>` to get the add/remove/reorder animations for free.
 

@@ -2,8 +2,7 @@
 // storage.ts — the ONLY file that knows where data lives.
 //
 // Every function is async (returns a Promise) even though localStorage is
-// synchronous. That way, when this is swapped for Supabase (which is async
-// because it talks over the network), no UI code has to change.
+// synchronous, so the UI never depends on how or where data is saved.
 //
 // Functions that change a list return the updated list, so the UI can do:
 //   setDailies(await deleteDaily(id))
@@ -12,8 +11,12 @@
 //   localStorage → all text data (settings, dailies, goals, ...), keys "dash.v1.*"
 //   IndexedDB    → photos and the cached double-exposure image (binary, too big
 //                  for localStorage), via the helpers in lib/idb.ts
+//   Supabase     → a copy in the cloud, if you're signed in (src/sync/). The app
+//                  always reads and writes locally; sync happens in the background.
 // ─────────────────────────────────────────────────────────────────────────────
 
+import { createSync } from './sync/engine'
+import { queueChanges, queueRows } from './sync/outbox'
 import { addDays, fromDateKey, toDateKey } from './lib/dates'
 import { idbDelete, idbGet, idbGetAll, idbPut, idbReplaceAll } from './lib/idb'
 import { bonusFor } from './lib/bonus'
@@ -82,15 +85,20 @@ function read<T>(key: string, fallback: T): T {
   }
 }
 
+/** True while saving something that came FROM the cloud, so it isn't queued to be sent back. */
+let savingFromCloud = false
+
+/** Saves a value. Every change to the data goes through here, so this is also where sync hears about it. */
 function write(key: DataKey, value: unknown): void {
+  const before = savingFromCloud ? null : read(key, null)
   localStorage.setItem(PREFIX + key, JSON.stringify(value))
+  if (!savingFromCloud) queueChanges(key, before, value)
   notify(key)
 }
 
 // ── Change notifications ─────────────────────────────────────────────────────
 // Lets one part of the UI react when another part changes data (e.g. the
 // header's Sunday reminder disappears once the weekly goal card saves a goal).
-// With Supabase, realtime subscriptions could call notify() the same way.
 
 export type DataKey = (typeof KEYS)[keyof typeof KEYS] | 'photos'
 type Listener = (key: DataKey) => void
@@ -105,6 +113,26 @@ export function onDataChange(listener: Listener): () => void {
 function notify(key: DataKey): void {
   listeners.forEach((listener) => listener(key))
 }
+
+// Changes made somewhere ELSE: synced from another device, or saved in another tab.
+type RemoteListener = (keys: Set<DataKey>) => void
+const remoteListeners = new Set<RemoteListener>()
+
+/** Calls `listener` when data changed elsewhere. Returns a function that unsubscribes. */
+export function onRemoteChange(listener: RemoteListener): () => void {
+  remoteListeners.add(listener)
+  return () => remoteListeners.delete(listener)
+}
+
+function notifyRemote(keys: DataKey[]): void {
+  keys.forEach(notify)
+  remoteListeners.forEach((listener) => listener(new Set(keys)))
+}
+
+// The browser fires "storage" only in the OTHER tabs when one tab saves.
+window.addEventListener('storage', (e) => {
+  if (e.key?.startsWith(PREFIX)) notifyRemote([e.key.slice(PREFIX.length) as DataKey])
+})
 
 function newId(): string {
   // randomUUID only exists on https/localhost; fall back for plain-http LAN testing.
@@ -377,7 +405,6 @@ const removeItem = (date: DateKey, kind: DayItem['kind'], id: string) =>
 /**
  * Reading the score history. (Writing happens only through ticking dailies and
  * completing tasks, above, so nothing else can change a day.)
- * With Supabase this would be a `day_records` table queried by date.
  */
 export const history = {
   /** One day's record, or null if nothing was completed that day. */
@@ -796,8 +823,7 @@ export async function deleteTodo(id: string): Promise<Todo[]> {
 }
 
 // ── Photos (IndexedDB) ───────────────────────────────────────────────────────
-// With Supabase, photos would go to Supabase Storage (files) plus a table row
-// with width/height/createdAt. Callers only ever see Photo objects with a Blob.
+// Callers only ever see Photo objects with a Blob. (See sync/photos.ts for the cloud copy.)
 
 /** All photos, oldest first. */
 export async function getPhotos(): Promise<Photo[]> {
@@ -807,13 +833,16 @@ export async function getPhotos(): Promise<Photo[]> {
 
 /** Saves an (already downscaled) photo. */
 export async function addPhoto(input: { blob: Blob; width: number; height: number }): Promise<Photo[]> {
-  await idbPut('photos', { ...input, id: newId(), createdAt: nowIso() } satisfies Photo)
+  const photo: Photo = { ...input, id: newId(), createdAt: nowIso() }
+  await idbPut('photos', photo)
+  queueRows([`photos/${photo.id}`])
   notify('photos')
   return getPhotos()
 }
 
 export async function deletePhoto(id: string): Promise<Photo[]> {
   await idbDelete('photos', id)
+  queueRows([`photos/${id}`])
   notify('photos')
   return getPhotos()
 }
@@ -928,7 +957,9 @@ export async function importAll(data: ImportData, photos?: Photo[]): Promise<voi
   // Photos first: it's the step most likely to fail (disk space). If it throws,
   // nothing else has been touched yet.
   if (photos) {
+    const old = await getPhotos()
     await idbReplaceAll('photos', photos)
+    queueRows([...new Set([...old, ...photos].map((p) => `photos/${p.id}`))])
     notify('photos')
   }
   await saveSettings(data.settings)
@@ -948,3 +979,45 @@ export async function importAll(data: ImportData, photos?: Photo[]): Promise<voi
   if (data.progress) write(KEYS.progress, data.progress)
   if (data.dayNotes) write(KEYS.dayNotes, data.dayNotes)
 }
+
+/** A backup made just before this device first synced, kept in the browser as an extra safety net. */
+const SAFETY_ID = 'backup-before-sync'
+export const safetyCopy = {
+  async save(blob: Blob): Promise<void> {
+    await idbPut('cache', { id: SAFETY_ID, blob, createdAt: nowIso() })
+  },
+  async get(): Promise<{ blob: Blob; createdAt: string } | null> {
+    return (await idbGet<{ blob: Blob; createdAt: string }>('cache', SAFETY_ID)) ?? null
+  },
+}
+
+// ── Sync ─────────────────────────────────────────────────────────────────────
+// The engine is in src/sync/. It gets at the data only through the functions below.
+
+export type { CloudSummary, SyncStatus } from './sync/engine'
+
+export const sync = createSync({
+  read: (key) => read<unknown>(key, null),
+
+  writeFromCloud(values) {
+    savingFromCloud = true
+    try {
+      // Save everything first and tell the page afterwards, so it never sees half of an update.
+      for (const [key, value] of values) if (value !== null) localStorage.setItem(PREFIX + key, JSON.stringify(value))
+      if (values.has('dailies') || values.has('settings')) refreshToday()
+    } finally {
+      savingFromCloud = false
+    }
+    notifyRemote([...values.keys()])
+  },
+
+  context: () => ({ today: toDateKey(new Date()), targetFor: currentTargetFor }),
+
+  photos: {
+    all: getPhotos,
+    put: (photo) => idbPut('photos', photo),
+    remove: (id) => idbDelete('photos', id),
+    replaceAll: (photos) => idbReplaceAll('photos', photos),
+    changed: () => notifyRemote(['photos']),
+  },
+})

@@ -1,4 +1,5 @@
 import { ChartColumn, Dices, LoaderCircle, Monitor, Moon, Settings as SettingsIcon, Sun } from 'lucide-react'
+import { SyncStatus } from '../components/SyncStatus'
 import { useExposure } from '../lib/exposure/ExposureContext'
 import { useNow } from '../lib/useNow'
 import { useSettings } from '../lib/settings'
@@ -51,7 +52,10 @@ export function Header({ onOpenSettings, onOpenStats }: HeaderProps) {
     <header>
       <div className="flex items-start justify-between gap-4 py-6 sm:py-10">
         <div>
-          <p className="text-sm">{dateLabel}</p>
+          <div className="flex flex-wrap items-center gap-x-1 text-sm">
+            <p>{dateLabel}</p>
+            <SyncStatus onClick={onOpenSettings} />
+          </div>
           <h1 className="mt-1 text-2xl font-semibold tracking-tight sm:text-4xl">
             {greetingFor(now.getHours())}
             {name && `, ${name}`}

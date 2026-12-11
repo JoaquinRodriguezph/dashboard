@@ -5,6 +5,7 @@ import { CheckButton } from '../components/CheckButton'
 import { IconButton } from '../components/IconButton'
 import { TextForm } from '../components/TextForm'
 import { daysUntilSunday, fromDateKey, weekLabel, weekStartOf } from '../lib/dates'
+import { useRemoteReload } from '../lib/useRemoteReload'
 import { useToday } from '../lib/useToday'
 import { deleteWeeklyGoal, getWeeklyGoals, setWeeklyGoalCompleted, setWeeklyGoalText } from '../storage'
 import type { WeeklyGoal as WeeklyGoalType } from '../types'
@@ -34,6 +35,8 @@ export function WeeklyGoal() {
       setLoaded(true)
     })
   }, [])
+
+  useRemoteReload(['weeklyGoals'], () => void getWeeklyGoals().then(setGoals))
 
   const current = goals.find((g) => g.weekStart === weekStart)
   const history = goals.filter((g) => g.weekStart < weekStart) // already sorted newest first

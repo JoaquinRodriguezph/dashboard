@@ -6,6 +6,7 @@ import { addDays, fromDateKey, toDateKey, weekStartOf } from '../lib/dates'
 import { useDayNotes } from '../lib/dayNotes'
 import { useSettings } from '../lib/settings'
 import { streaks, summarize, weekOf, type PeriodSummary } from '../lib/stats'
+import { useRemoteReload } from '../lib/useRemoteReload'
 import { useToday } from '../lib/useToday'
 import { DayDetails } from '../stats/DayDetails'
 import { Heatmap } from '../stats/Heatmap'
@@ -35,6 +36,12 @@ export default function StatsPage({ onBack }: { onBack: () => void }) {
       setDays(await history.getRange(s, today))
     })
   }, [today, notes])
+
+  // Synced from another device while this page is open.
+  useRemoteReload(['history', 'historyStart'], () => void history.getStart().then(async (s) => {
+    setStart(s)
+    setDays(await history.getRange(s, today))
+  }))
 
   const byDate = new Map((days ?? []).map((d) => [d.date, d]))
   const { settings } = useSettings()
